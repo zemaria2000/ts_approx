@@ -252,8 +252,8 @@ class SplineSegment:
             while iter and candidate_split_idx is not None:
                 # Check if this split index results in valid segments, i.e., segments that comply with the min_segment_len criterium
                 if np.abs(candidate_split_idx - 0) < self.min_segment_len or np.abs(len(self.t) - 1 - candidate_split_idx) < self.min_segment_len:  # NOTE: abs just to guarantee that we can use this function for both left and right segments
-                    candidate_split_idxs = candidate_split_idxs[1:]  # Remove the candidate split index that does not comply with the min_segment_len criterium and move to the next one
-                    candidate_split_idx = candidate_split_idxs[0] if len(candidate_split_idxs) > 0 else None
+                    candidate_idxs = candidate_idxs[1:]  # Remove the candidate split index that does not comply with the min_segment_len criterium and move to the next one
+                    candidate_split_idx = candidate_idxs[0] if len(candidate_idxs) > 0 else None
                 else:
                     iter = False     
             # In case we have a valid point
@@ -389,6 +389,8 @@ class SplineSegment:
             # Calculate all the area thresholds based on the Visvalingam-Wyatt method
             area_thresholds = self.visvalingam_wyatt()
             self.original_thresholds_idx = np.argsort(area_thresholds)[:-2] # Sort the area thresholds in ascending order and get the corresponding indices of the candidate points + remove the 2 first ones as they correspond to the start and end points
+            # NOTE: I should be doing the opposite???
+            self.original_thresholds_idx = self.original_thresholds_idx[::-1]  # Reverse the order of the indices to have them in descending order of area thresholds, meaning that we will be considering first the points with higher area thresholds as candidate split points, which are the ones that are more likely to be good split points according to the Visvalingam-Wyatt method
 
         ######## 1. ORIGINAL SPLIT ########
         self._initialise_root_node(criterium = criterium)
