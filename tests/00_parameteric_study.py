@@ -8,7 +8,7 @@ import json
 import os
 
 import yaml
-from ts_approx.tree_rdp import SplineSegment
+from ts_approx.tree_approx import SplineSegment
 from ts_approx.utils import load_configs, set_logging_config, make_serializable
 from munch import Munch
 import tqdm
