@@ -1,0 +1,7 @@
+folders:
+  figures: 'figures'
+  results: 'results'
+  data: 'data'
+  notebooks: 'notebooks'
+  results: 'results'
+  logs: 'logs'
