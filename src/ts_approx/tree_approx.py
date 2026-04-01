@@ -155,6 +155,17 @@ class SplineSegment:
         return perf_crit + comp_penalty_term*comp_crit
 
 
+    def _predict_individual_segment(self, spline, start: int, end: int):
+        """
+            Auxiliary function that will allow us to predict the values of specific spline for a given segment defined by its start and end time indexes.
+            Args:
+                - spline: the spline function to be evaluated
+                - start: integer representing the start index of the time steps corresponding to the segment, relative to an original time scale
+                - end: integer representing the end index of the time steps corresponding to the segment, relative to an original time scale
+        """
+        # NOTE: I am using np.arange for now, but in the future, especially if the t-axis is not filled with integers, I may need to do some changes (like np.linspace(start, end, t_step))
+        return spline(np.arange(start, end))
+
     ######################################################################
     ####################### CREATE LINEAR SEGMENTS #######################
     ######################################################################
@@ -439,8 +450,10 @@ class SplineSegment:
 
         self.max_degree = max_degree
 
-        # Instantiate the SPLINES variable, which will store the best spline function foe each segment
+        # Instantiate the SPLINES, MSE, and DEGREE variables, which will store the best spline function foe each segment + its mse score + the degree of the polynomials, respectively
         self.SPLINES = np.empty(len(self.LEAF), dtype=object)
+        self.MSE = np.empty(len(self.LEAF), dtype=object)
+        self.DEGREE = np.empty(len(self.LEAF), dtype=object)
 
         # Select the leaf indexes, as these are the final segments to be analysed
         leaf_idxs = [idx for idx in range(len(self.LEAF)) if self.LEAF[idx] == 1]
@@ -486,9 +499,14 @@ class SplineSegment:
                                                comp_penalty_term = comp_penalty_term)
                 result.append(score)
 
-            # Choosing the most appropriate spline based on the MSE
+            # Choosing the most appropriate spline based on the score
             best_spline_idx = np.argmin(result)
             self.SPLINES[idx] = current_splines[best_spline_idx]
+            self.DEGREE[idx] = best_spline_idx
+            # MSE calculation
+            y_true = self.y[t_seg.astype(int)]
+            y_pred = self.SPLINES[idx](t_seg)
+            self.MSE[idx] = np.mean((y_true - y_pred)**2)
 
             logger.debug(f"Best spline for segment {idx} (time indexes {self.CURRENT_INDICES[idx][0]}-{self.CURRENT_INDICES[idx][1]}) selected with degree {best_spline_idx} and score {result[best_spline_idx]}.")
 
@@ -578,6 +596,8 @@ if __name__ == '__main__':
     t_idx_to_plot = [spline_segmenter.CURRENT_INDICES[idx] for idx in leaf_idx]
 
     fig, ax = plot_splines(spline_list = splines_to_plot, t_idx_list = t_idx_to_plot, original_data = data[0, :])
+    
+    
     # plt.show()
 
     # print('END')
