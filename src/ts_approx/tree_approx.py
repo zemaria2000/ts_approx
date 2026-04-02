@@ -9,49 +9,6 @@ import os
 import matplotlib.pyplot as plt
 import visvalingamwyatt as vw
 import logging
-
-
-def predict_spline(t_idx: tuple, spline):
-    """
-        Function that can be used to conduct a prediction based on a given spline and time indexes. This can be used to reconstruct the original time-series based on the fitted splines.
-        Args:
-            - t_idx (tuple): Tuple of two integers representing the start and end indices of the time steps to be considered
-            - spline (function): the spline function to be evaluated
-    """
-
-    start, end = t_idx
-    t_seg = np.asarray(np.arange(start, end + 1), dtype=float)
-
-    return spline(t_seg)
-
-def plot_splines(spline_list, t_idx_list, original_data = None, **kwargs):
-    """
-        Function to plot the fitted splines for each segment. This can be used to visualise the final spline approximation of the original time-series.
-        Args:
-            - spline_list (list): list of spline functions to be plotted
-            - t_idx_list (list): list of tuples representing the start and end indices of the time steps corresponding to each spline, relative to an original time scale
-            - original_data (np.array): 1D array of original values corresponding to the time steps, which will be plotted together with the splines for comparison (default is None, meaning that only the splines will be plotted)
-            - kwargs: keyword arguments to be passed to the plotting function (e.g., colors, alpha, linewidth, etc.)
-    """
-
-    fig, ax = plt.subplots(figsize = (12, 4))
-
-    # Plotting the original data if not None
-    if original_data is not None:
-        ax.plot(np.arange(len(original_data)), original_data, color = kwargs.get('orig_color', 'blue'), alpha = kwargs.get('alpha', 1), linewidth = kwargs.get('linewidth', 1), linestyle = '--', label = 'Original')
-    
-    # Plotting now the resulting splines
-    for idx, spline in zip(t_idx_list, spline_list):
-        start, end = idx
-        ax.plot(np.arange(start, end + 1), predict_spline(idx, spline), color = kwargs.get('approx_color', 'orange'), alpha = kwargs.get('alpha', 1), linewidth = kwargs.get('linewidth', 1), label = 'Fitted splines' if idx == t_idx_list[0] else None)  # We only add the label for the first spline to avoid duplicate labels in the legend
-        # Also plotting a vertical line to indicate the split points
-        ax.axvline(x = start, color = kwargs.get('split_color', 'red'), alpha = kwargs.get('alpha', 1), linestyle = '--', linewidth = kwargs.get('linewidth', 1))  # We only add the label for the first split point to avoid duplicate labels in the legend
-    
-    ax.set_xlabel('Time')
-    ax.set_ylabel('Values')
-    ax.legend()
-
-    return fig, ax
     
 logger = logging.getLogger(name = 'tree_rdp')
 
@@ -588,14 +545,14 @@ if __name__ == '__main__':
     spline_segmenter.create_splines(max_degree = 4, perf_criterium = 'mae', comp_criterium = 'lin_norm', comp_penalty_term = 0.05)
     preds = spline_segmenter.predict()
 
-    # 5. PLOTTING OUR FITTED SPLINES
+    # # 5. PLOTTING OUR FITTED SPLINES
 
-    # Choosing the splines + time segments
-    leaf_idx = [idx for idx in range(len(spline_segmenter.LEAF)) if spline_segmenter.LEAF[idx] == 1]
-    splines_to_plot = [spline_segmenter.SPLINES[idx] for idx in leaf_idx]
-    t_idx_to_plot = [spline_segmenter.CURRENT_INDICES[idx] for idx in leaf_idx]
+    # # Choosing the splines + time segments
+    # leaf_idx = [idx for idx in range(len(spline_segmenter.LEAF)) if spline_segmenter.LEAF[idx] == 1]
+    # splines_to_plot = [spline_segmenter.SPLINES[idx] for idx in leaf_idx]
+    # t_idx_to_plot = [spline_segmenter.CURRENT_INDICES[idx] for idx in leaf_idx]
 
-    fig, ax = plot_splines(spline_list = splines_to_plot, t_idx_list = t_idx_to_plot, original_data = data[0, :])
+    # fig, ax = plot_splines(spline_list = splines_to_plot, t_idx_list = t_idx_to_plot, original_data = data[0, :])
     
     
     # plt.show()
@@ -829,3 +786,47 @@ if __name__ == '__main__':
     #                     self.SPLIT_IDX.append(np.nan)  # NaN representing no valid split
     #                     self.LEAF.append(1)  # This segment becomes a LEAF, given no further split points can be found    
     #                     self.DIFFS.append(np.nan)  # NaN representing no valid split
+
+    
+
+# def predict_spline(t_idx: tuple, spline):
+#     """
+#         Function that can be used to conduct a prediction based on a given spline and time indexes. This can be used to reconstruct the original time-series based on the fitted splines.
+#         Args:
+#             - t_idx (tuple): Tuple of two integers representing the start and end indices of the time steps to be considered
+#             - spline (function): the spline function to be evaluated
+#     """
+
+#     start, end = t_idx
+#     t_seg = np.asarray(np.arange(start, end + 1), dtype=float)
+
+#     return spline(t_seg)
+
+# def plot_splines(spline_list, t_idx_list, original_data = None, **kwargs):
+#     """
+#         Function to plot the fitted splines for each segment. This can be used to visualise the final spline approximation of the original time-series.
+#         Args:
+#             - spline_list (list): list of spline functions to be plotted
+#             - t_idx_list (list): list of tuples representing the start and end indices of the time steps corresponding to each spline, relative to an original time scale
+#             - original_data (np.array): 1D array of original values corresponding to the time steps, which will be plotted together with the splines for comparison (default is None, meaning that only the splines will be plotted)
+#             - kwargs: keyword arguments to be passed to the plotting function (e.g., colors, alpha, linewidth, etc.)
+#     """
+
+#     fig, ax = plt.subplots(figsize = (12, 4))
+
+#     # Plotting the original data if not None
+#     if original_data is not None:
+#         ax.plot(np.arange(len(original_data)), original_data, color = kwargs.get('orig_color', 'blue'), alpha = kwargs.get('alpha', 1), linewidth = kwargs.get('linewidth', 1), linestyle = '--', label = 'Original')
+    
+#     # Plotting now the resulting splines
+#     for idx, spline in zip(t_idx_list, spline_list):
+#         start, end = idx
+#         ax.plot(np.arange(start, end + 1), predict_spline(idx, spline), color = kwargs.get('approx_color', 'orange'), alpha = kwargs.get('alpha', 1), linewidth = kwargs.get('linewidth', 1), label = 'Fitted splines' if idx == t_idx_list[0] else None)  # We only add the label for the first spline to avoid duplicate labels in the legend
+#         # Also plotting a vertical line to indicate the split points
+#         ax.axvline(x = start, color = kwargs.get('split_color', 'red'), alpha = kwargs.get('alpha', 1), linestyle = '--', linewidth = kwargs.get('linewidth', 1))  # We only add the label for the first split point to avoid duplicate labels in the legend
+    
+#     ax.set_xlabel('Time')
+#     ax.set_ylabel('Values')
+#     ax.legend()
+
+#     return fig, ax
