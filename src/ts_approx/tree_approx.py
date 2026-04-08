@@ -9,7 +9,9 @@ import os
 import matplotlib.pyplot as plt
 import visvalingamwyatt as vw
 import logging
-    
+from .opt import PolyCreator
+from .plotting import Plots
+
 logger = logging.getLogger(name = 'tree_rdp')
 
 class SplineSegment:
@@ -23,7 +25,7 @@ class SplineSegment:
 
         self.t = np.arange(len(original_data))
         self.y = original_data
-        # logger = logging.getLogger(__name__)
+        self.plots = Plots()
 
 
     #######################################################################
@@ -67,13 +69,14 @@ class SplineSegment:
         return lambda x: m * x + b
 
 
-    def _spline_criterium(self, spline, spline_coeffs, target_indexes, perf_criterium = 'mse', comp_criterium = 'lin', comp_penalty_term = 0.1):
+    def _spline_criterium(self, spline, spline_coeffs, target_indexes_splines, target_indexes_real, perf_criterium = 'mse', comp_criterium = 'lin', comp_penalty_term = 0.1):
         """
             Auxiliary function to evaluate the different splines based on a selected combined performance and complexity criterium.
             Args:
                 - spline: the spline function to be evaluated
                 - spline_coeffs: the coefficients of the spline function, which will be used to evaluate its complexity
-                - target_indexes: tuple of two integers representing the start and end indices of the time steps corresponding to the spline, relative to an original time scale
+                - target_indexes_splines: tuple of two integers representing the start and end indices of the time steps corresponding to the spline, relative to an original time scale
+                - target_indexes_real: tuple of two integers representing the start and end indices of the time steps in the real data, relative to an original time scale
                 - perf_criterium: performance criterium to select the best spline per segment (available ones are ['mse', 'rmse', 'mae']. Default is 'mse')
                 - comp_criterium: complexity criterium to select the best spline per segment (available ones are ['lin', 'lin_norm', 'quad', 'qaud_norm', 'ln', 'exp']. Default is 'lin')
                 - comp_penalty_term: penalty term for the complexity criterium (default is 0.1)
@@ -85,9 +88,10 @@ class SplineSegment:
             raise ValueError("Invalid complexity criterium. Available options are ['lin', 'lin_norm', 'quad', 'quad_norm', 'ln', 'exp']")
         
         # 1. Performance of the spline
-        start, end = target_indexes
-        y_true = self.y[start:end]
-        y_pred = spline(np.arange(start, end))
+        start_spline, end_spline = target_indexes_splines
+        start_real, end_real = target_indexes_real
+        y_true = self.y[start_real:end_real]
+        y_pred = spline(np.arange(start_spline, end_spline + 1))
         if perf_criterium.lower() == 'mse':
             perf_crit = np.mean((y_true - y_pred)**2)
         elif perf_criterium.lower() == 'rmse':
@@ -111,6 +115,16 @@ class SplineSegment:
         
         return perf_crit + comp_penalty_term*comp_crit
 
+    # def _list_to_array(self):
+    #     """
+    #         Auxiliary function to convert the lists used to store the tree structure into numpy arrays, which will be used for the prediction process.
+    #     """
+    #     self.LEFT = np.array(self.LEFT)
+    #     self.PARENT = np.array(self.PARENT)
+    #     self.DEPTH = np.array(self.DEPTH)
+    #     self.SPLIT_IDX = np.array(self.SPLIT_IDX)
+    #     self.LEAF = np.array(self.LEAF)
+    #     self.DIFFS = np.array(self.DIFFS)
 
     def _predict_individual_segment(self, spline, start: int, end: int):
         """
@@ -415,59 +429,93 @@ class SplineSegment:
         # Select the leaf indexes, as these are the final segments to be analysed
         leaf_idxs = [idx for idx in range(len(self.LEAF)) if self.LEAF[idx] == 1]
 
-        for idx in leaf_idxs:
+        # Order our indices according to the time indexes of the segments
+        indices = np.array(self.CURRENT_INDICES)[leaf_idxs]
+        seg_order = np.argsort(indices[:, 0])
+        indices = indices[seg_order]
+        leaf_idxs = np.array(leaf_idxs)[seg_order]
+        prev_start_idx = 0
 
-            # 1. Define the segment
-            start, end = self.CURRENT_INDICES[idx]
-
-            # 1.1. Ensuring some continuity in the splines, meaning that when possible, splines will be fit to an additional two steps prior and after the segment
-            # NOTE: still in development!!!
-            if start - 1 >= 0:
-                start -= 1
-            if end + 1 < len(self.t):
-                end += 1
+        for i, (start_end_idxs, leaf_idx) in enumerate(zip(indices, leaf_idxs)):
+            # 1. DEFINE THE SEGMENT
+            start, end = start_end_idxs
+            if end != len(self.t) - 1:
+                end = end + 3  # NOTE: Just to add some more points to the right of the segment, which will be useful for the fitting of the splines, as it will give us more information about the tendency of the signal in that segment. This is especially important for the last segments, which may have a very small number of points.
             t_seg = np.asarray(self.t[start:end + 1], dtype=float)
+            u = t_seg - start
             y_seg = np.asarray(self.y[start:end + 1], dtype=float)
-            
-            # 2. Fit various degree splines to the segment
-            current_splines, current_coeffs = [], []
-            for deg in range(max_degree + 1):
-                if deg == 0:
-                    c = np.mean(y_seg)
-                    def const_model(x, c=c):
-                        return np.full_like(x, c, dtype=float)
-                    spline = const_model
-                    current_coeffs.append([c])
-                    current_splines.append(spline)
-                else:
-                    coeffs = np.polyfit(t_seg, y_seg, deg = deg)
-                    spline = np.poly1d(coeffs)
-                    current_splines.append(spline)
-                    current_coeffs.append(coeffs)
-        
-            # 3. Evaluate the different splines based on the selected criterium
-            result = []
-            for coeffs, spline in zip(current_coeffs, current_splines):
-                score = self._spline_criterium(spline = spline, 
-                                               spline_coeffs = coeffs, 
-                                               target_indexes = (start, end), 
-                                               perf_criterium = perf_criterium,
-                                               comp_criterium = comp_criterium,
-                                               comp_penalty_term = comp_penalty_term)
-                result.append(score)
 
-            # Choosing the most appropriate spline based on the score
+            # Empty variable initialisation for the coefficients
+            splines = []
+
+            # NOTE: For the initial spline, we have no restrictions regarding continuity and differentiability, so we can just use np.poly1d to fit the splines
+            # 2. CREATE ALL POSSIBLE SPLINES
+            if start == 0:
+                for deg in range(max_degree + 1):
+                    if deg == 0:
+                        coeffs = np.mean(y_seg)
+                    else:
+                        coeffs = np.polyfit(u, y_seg, deg = deg)
+                    spline = np.poly1d(coeffs)
+                    splines.append(spline)
+
+            # Otherwise, we are going to proceed with the optimisation procedure, aligned with the optimisation constraints
+            else:
+                prev_start_idx = indices[i-1][0]
+                prev_spline = self.SPLINES[leaf_idxs[i-1]] # Retrieve previous spline
+                prev_f_t = prev_spline(int(start - prev_start_idx))
+                prev_f_linha_t = prev_spline(int(start - prev_start_idx)) - prev_spline(int(start - prev_start_idx) - 1)
+                # ou prev_f_linha_t = np.polyder(prev_spline)(start - prev_start_idx1)
+                for deg in range(max_degree + 1):
+                    # Degree 0 -> only makes sense if the previous was a constant function
+                    if deg == 0:
+                        prev_coeffs = prev_spline.c
+                        if len(prev_coeffs) > 1:
+                            continue
+                        spline = np.poly1d(prev_coeffs)
+                    # Degree 1 -> must keep the tendency from the previous function
+                    elif deg == 1:
+                        coeffs = [prev_f_linha_t, prev_f_t]
+                        spline = np.poly1d(coeffs)
+                    # Other degrees -> Use the optimisation class
+                    else:
+                        poly_opt = PolyCreator(original_spline = prev_spline,
+                                               target_idxs = (start, end),
+                                               prev_start_idx = prev_start_idx,
+                                               y_real = y_seg)
+                        coeffs = poly_opt.optimize(poly_degree = deg)
+                        spline = np.poly1d(coeffs)
+                    
+                    splines.append(spline)
+
+            # 3. EVALUATE THE SPLINES
+            result = []
+            for spline in splines:
+                score = self._spline_criterium(spline = spline, 
+                                                spline_coeffs = spline.c, 
+                                                target_indexes_splines = (int(u[0]), int(u[-1])), 
+                                                target_indexes_real = (start, end + 1),
+                                                perf_criterium = perf_criterium,
+                                                comp_criterium = comp_criterium,
+                                                comp_penalty_term = comp_penalty_term)
+                result.append(score)
+            
+            print(result)
+
+            # Choosing the best results
             best_spline_idx = np.argmin(result)
-            self.SPLINES[idx] = current_splines[best_spline_idx]
-            self.DEGREE[idx] = best_spline_idx
+            self.SPLINES[leaf_idx] = splines[best_spline_idx]
+            self.DEGREE[leaf_idx] = len(splines[best_spline_idx].c) - 1
+
             # MSE calculation
             y_true = self.y[t_seg.astype(int)]
-            y_pred = self.SPLINES[idx](t_seg)
-            self.MSE[idx] = np.mean((y_true - y_pred)**2)
-
-            logger.debug(f"Best spline for segment {idx} (time indexes {self.CURRENT_INDICES[idx][0]}-{self.CURRENT_INDICES[idx][1]}) selected with degree {best_spline_idx} and score {result[best_spline_idx]}.")
+            y_pred = self.SPLINES[leaf_idx](t_seg)
+            self.MSE[leaf_idx] = np.mean((y_true - y_pred)**2)
+    
+            logger.debug(f"Best spline for segment {leaf_idx} (time indexes {self.CURRENT_INDICES[leaf_idx][0]}-{self.CURRENT_INDICES[leaf_idx][1]}) selected with degree {best_spline_idx} and score {result[best_spline_idx]}.")
 
         logger.info(f"Creation of splines completed for all segments.\n")
+
 
     def predict(self):
         """
@@ -483,7 +531,7 @@ class SplineSegment:
         predictions = np.zeros((len(self.t), ))
         for spline, t_idx in zip(splines_to_predict, t_idx_to_predict):
             start, end = t_idx
-            predictions[start:end + 1] = spline(np.arange(start, end+1))
+            predictions[start:end + 1] = spline(np.arange(start-start, end-start+1))
 
         return predictions
 
@@ -499,25 +547,29 @@ class SplineSegment:
                 - kwargs: keyword arguments to be passed to the plotting function (e.g., colors, alpha, linewidth, etc.)
         """
         
-        # Preparing the data for plotting
         leaf_idxs = [idx for idx in range(len(self.LEAF)) if self.LEAF[idx] == 1]
 
-        # Plotting the tree structure
         fig, ax = plt.subplots(figsize = (12, 4))
-        ax.plot(self.t, self.y, color = kwargs.get('orig_color', 'blue'), alpha = kwargs.get('alpha', 1), linewidth = kwargs.get('linewidth', 1), linestyle = '--', label = 'Original')
-
+        # Original graph
+        ax.plot(self.t, self.y, color = kwargs.get('orig_color', self.plots.palettes.blue_palette[6]), 
+                alpha = kwargs.get('alpha', 1), 
+                linewidth = kwargs.get('linewidth', 1), 
+                # linestyle = '--', 
+                label = 'Original')
+        # Linear segments
         for leaf_idx in leaf_idxs:
             ax.plot(self.t[self.CURRENT_INDICES[leaf_idx][0]:self.CURRENT_INDICES[leaf_idx][1]+1], 
                     self._create_linear_spline(t_idx = self.CURRENT_INDICES[leaf_idx])(self.t[self.CURRENT_INDICES[leaf_idx][0]:self.CURRENT_INDICES[leaf_idx][1]+1]), 
-                    color = kwargs.get('approx_color', 'orange'), 
+                    color = kwargs.get('approx_color', self.plots.palettes.red_palette[5]), 
                     alpha = kwargs.get('alpha', 1), 
                     linewidth = kwargs.get('linewidth', 1),
                     label = 'Tree segments' if leaf_idx == leaf_idxs[0] else None)  # We only add the label for the first segment to avoid duplicate labels in the legend
 
+        ax.legend()
         ax.set_xlabel('Time')
         ax.set_ylabel('Values')
 
-        return fig, ax
+        plt.show()
 
 
 
@@ -534,8 +586,6 @@ if __name__ == '__main__':
     # Define splits based on the selected criterium
     spline_segmenter = SplineSegment(data[0, :])
     spline_segmenter.define_split_points(max_depth = 3, min_segment_len = 5, criterium = 'rdp', min_diff = 0.05)   # Criterium can be 'rdp' or 'vis-wya'
-    fig, ax = spline_segmenter.plot_linear_segments()
-    plt.show()
 
     # 3. PLOT THE LINEAR SEGMENTS
     fig, ax = spline_segmenter.plot_linear_segments()
@@ -558,275 +608,3 @@ if __name__ == '__main__':
     # plt.show()
 
     # print('END')
-
-
-
-
-    # def define_split_points_visvalingam_wyatt(self, 
-    #                                           max_depth: int = 3,
-    #                                           min_segment_len: int = 2):
-    #     """
-    #         Function focused on defining the split points for the tree-based segmentation based on the Visvalingam-Wyatt method.
-    #         Args:
-    #             - max_depth (int): maximum depth of the tree (default is 3)
-    #             - min_segment_len (int): minimum length of the segments to be considered for splitting (default is 2)
-    #     """
-    #     self.max_depth = max_depth
-    #     self.min_segment_len = min_segment_len
-    #     self.min_diff = None
-    #     self.xy_data = np.column_stack((self.t, self.y))  
-
-    #     # Variable intialisation
-    #     self.SPLIT_IDX = []             # List to store the index of the split point for each segment
-    #     self.DEPTH = []                 # List to store the depth of each segment in the tree
-    #     self.LEFT = []                  # List to store whether the segment is a left (1) or right (0) child of its parent segment
-    #     self.CURRENT_INDICES = []       # List to store the current indices of the time steps that correspond to each segment
-    #     self.LEAF = []                  # List to store whether the segment is a leaf (1) or not (0)
-    #     self.PARENT = []                # List to store the index of the parent segment for each segment
-    #     self.DIFFS = []                 # List to store the perpendicular distance of the split point to the linear spline of the corresponding segment
-
-    #     # Calculate all the area thresholds based on the Visvalingam-Wyatt method
-    #     area_thresholds = self.visvalingam_wyatt(xy_data = xy_data)
-    #     thresholds_idx = np.argsort(area_thresholds)[:-2] # Sort the area thresholds in ascending order and get the corresponding indices of the candidate points + remove the 2 first ones as they correspond to the start and end points
-
-    #     ######## 1. ORIGINAL SPLIT ########
-    #     self.SPLIT_IDX.append(thresholds_idx[0])
-    #     self.DEPTH.append(0)
-    #     self.LEFT.append(0)
-    #     self.CURRENT_INDICES.append((0, len(self.t)-1))
-    #     self.LEAF.append(0)
-    #     self.PARENT.append(None)        
-    #     # self.DIFFS.append(distance_value)  
-
-    #     # Removing the used threshold index
-    #     thresholds_idx = thresholds_idx[1:]
-    #     # Removing also all other possible thresholds that would create segments that are too small based on this split
-    #     thresholds_idx = [index for index in thresholds_idx if (index - 0) >= self.min_segment_len and (len(self.t) - index) >= self.min_segment_len]
-
-    #     ######## 2. MAIN LOOP ########
-    #     for i in range(1, max_depth + 1):
-
-    #         # Gathering the previous depth indices
-    #         prev_depth_indices = [index for index, value in enumerate(self.DEPTH) if value == (i - 1)]
-
-    #         for idx in prev_depth_indices:
-
-    #             # Stopping criterium
-    #             if self.LEAF[idx] == 1:
-    #                 continue
-
-    #             # Define the candidate left split points and the right candidate split points
-    #             split_idx = self.SPLIT_IDX[idx]
-    #             left_candidate_idxs = [index for index in thresholds_idx if index < split_idx and index > self.CURRENT_INDICES[idx][0]]
-    #             right_candidate_idxs = [index for index in thresholds_idx if index > split_idx and index < self.CURRENT_INDICES[idx][1]]
-
-    #             # 2.1. PROCESS LEFT SEGMENT
-    #             self.DEPTH.append(i)
-    #             self.LEFT.append(1)
-    #             self.CURRENT_INDICES.append((self.CURRENT_INDICES[idx][0], split_idx))
-    #             self.PARENT.append(idx)
-
-    #             # Stopping criterium - max depth
-    #             if i == self.max_depth:
-    #                 self.LEAF.append(1)
-    #                 self.SPLIT_IDX.append(np.nan)  # NaN representing no split, as we have reached the maximum depth
-    #                 # self.DIFFS.append(np.nan)  # NaN representing no split, as we have reached the maximum depth
-                
-    #             else:
-    #                 iter = True
-    #                 candidate_split_idx = left_candidate_idxs[0] if len(left_candidate_idxs) > 0 else None
-    #                 while iter and candidate_split_idx is not None:
-    #                     # Check if this split index results in valid segments, i.e., segments that comply with the min_segment_len criterium
-    #                     if (candidate_split_idx - self.CURRENT_INDICES[idx][0]) < self.min_segment_len or (split_idx - candidate_split_idx) < self.min_segment_len:
-    #                         left_candidate_idxs = left_candidate_idxs[1:]  # Remove the candidate split index that does not comply with the min_segment_len criterium and move to the next one
-    #                         candidate_split_idx = left_candidate_idxs[0] if len(left_candidate_idxs) > 0 else None
-    #                     else:
-    #                         iter = False
-    #                 # In case we have a valid split point
-    #                 if candidate_split_idx is not None:
-    #                     self.SPLIT_IDX.append(candidate_split_idx)
-    #                     self.LEAF.append(0)
-    #                     # Removing the used threshold index
-    #                     thresholds_idx = [index for index in thresholds_idx if index != candidate_split_idx]
-    #                     # Removing also all other possible thresholds that would create segments that are too small based on this split
-    #                     thresholds_idx = [index for index in thresholds_idx if np.abs((candidate_split_idx - index)) >= self.min_segment_len and np.abs(((candidate_split_idx + self.min_segment_len) - index)) >= self.min_segment_len]
-    #                 else:
-    #                     self.SPLIT_IDX.append(np.nan)  # NaN representing no valid split
-    #                     self.LEAF.append(1)  # This segment becomes a LEAF, given no further split points can be found    
-                    
-    #             # 2.2. PROCESS RIGHT SEGMENT
-    #             self.DEPTH.append(i)
-    #             self.LEFT.append(0)
-    #             self.CURRENT_INDICES.append((split_idx, self.CURRENT_INDICES[idx][1]))
-    #             self.PARENT.append(idx)
-
-    #             # Stopping criterium - max depth
-    #             if i == self.max_depth:
-    #                 self.LEAF.append(1)
-    #                 self.SPLIT_IDX.append(np.nan)  # NaN representing no split, as we have reached the maximum depth
-    #                 # self.DIFFS.append(np.nan)  # NaN representing no split, as we have reached the maximum depth
-                
-    #             else:
-    #                 iter = True
-    #                 candidate_split_idx = right_candidate_idxs[0] if len(right_candidate_idxs) > 0 else None
-    #                 while iter and candidate_split_idx is not None:
-    #                     # Check if this split index results in valid segments, i.e., segments that comply with the min_segment_len criterium
-    #                     if (candidate_split_idx - self.CURRENT_INDICES[idx][0]) < self.min_segment_len or (candidate_split_idx - split_idx) < self.min_segment_len:
-    #                         right_candidate_idxs = right_candidate_idxs[1:]  # Remove the candidate split index that does not comply with the min_segment_len criterium and move to the next one
-    #                         candidate_split_idx = right_candidate_idxs[0] if len(right_candidate_idxs) > 0 else None
-    #                     else:
-    #                         iter = False
-    #                 # In case we have a valid split point
-    #                 if candidate_split_idx is not None:
-    #                     self.SPLIT_IDX.append(candidate_split_idx)
-    #                     self.LEAF.append(0)
-    #                     # Removing the used threshold index
-    #                     thresholds_idx = [index for index in thresholds_idx if index != candidate_split_idx]
-    #                     # Removing also all other possible thresholds that would create segments that are too small based on this split
-    #                     thresholds_idx = [index for index in thresholds_idx if np.abs((candidate_split_idx - index)) >= self.min_segment_len and np.abs(((candidate_split_idx + self.min_segment_len) - index)) >= self.min_segment_len]
-    #                 else:
-    #                     self.SPLIT_IDX.append(np.nan)  # NaN representing no valid split
-    #                     self.LEAF.append(1)  # This segment becomes a LEAF, given no further split points can be found    
-
-
-    
-
-    # def define_split_points_rdp(self,
-    #                         max_depth: int = 3, 
-    #                         min_segment_len: int = 2, 
-    #                         min_diff: float = 0.01):
-    #     """
-    #         Function focused on defining the split points for the tree-based segmentation. 
-    #         Args:
-    #             - max_depth (int): maximum depth of the tree (default is 3)
-    #             - min_segment_len (int): minimum length of the segments to be considered for splitting (default is 2)
-    #             - min_diff (float): minimum difference for the RDP algorithm. It defines if we want to consider a split point as valid or not based on its perpendicular distance to the linear spline. The smaller the min_diff, the more split points will be considered as valid (default is 0.01)
-    #     """
-    #     self.max_depth = max_depth
-    #     self.min_segment_len = min_segment_len
-    #     self.min_diff = min_diff
-
-    #     # Variable intialisation
-    #     self.SPLIT_IDX = []             # List to store the index of the split point for each segment
-    #     self.DEPTH = []                 # List to store the depth of each segment in the tree
-    #     self.LEFT = []                  # List to store whether the segment is a left (1) or right (0) child of its parent segment
-    #     self.CURRENT_INDICES = []       # List to store the current indices of the time steps that correspond to each segment
-    #     self.LEAF = []                  # List to store whether the segment is a leaf (1) or not (0)
-    #     self.PARENT = []                # List to store the index of the parent segment for each segment
-    #     self.DIFFS = []                 # List to store the perpendicular distance of the split point to the linear spline of the corresponding segment
-
-    #     ######## 1. ORIGINAL SPLIT ########
-    #     xy_data = np.column_stack((self.t, self.y))        
-    #     index, distance_value = self.rdp(left = 0, right = len(self.t), xy_data = xy_data)
-    #     if index is None:
-    #         raise ValueError("No valid split point found for the original segment. Consider reducing the min_diff parameter to allow for more split points to be considered as valid.")
-    #     self.SPLIT_IDX.append(index)
-    #     self.DEPTH.append(0)
-    #     self.LEFT.append(0)
-    #     self.CURRENT_INDICES.append((0, len(self.t)-1))
-    #     self.LEAF.append(0)
-    #     self.PARENT.append(None)        
-    #     self.DIFFS.append(distance_value)
-
-    #     ######## 2. MAIN LOOP ########
-    #     for i in range(1, max_depth + 1):
-            
-    #         # Gathering the previous depth indicies
-    #         prev_depth_indices = [index for index, value in enumerate(self.DEPTH) if value == (i - 1)]
-
-    #         for idx in prev_depth_indices:
-
-    #             # Stopping criterium
-    #             if self.LEAF[idx] == 1:
-    #                 continue
-                
-    #             # Based on the best previous split, we will determine the left and right segments to fit new splines
-    #             split_idx = self.SPLIT_IDX[idx]
-    #             left_idxs = (self.CURRENT_INDICES[idx][0], split_idx+1)
-    #             right_idxs = (split_idx, self.CURRENT_INDICES[idx][1]+1)
-
-    #             # 2.1. PROCESS LEFT SEGMENT
-    #             self.DEPTH.append(i)
-    #             self.LEFT.append(1)
-    #             self.CURRENT_INDICES.append((left_idxs[0], left_idxs[1]-1))
-    #             self.PARENT.append(idx)  
-    #             if i == self.max_depth:
-    #                 self.LEAF.append(1)
-    #                 self.SPLIT_IDX.append(np.nan)  # NaN representing no split, as we have reached the maximum depth
-    #                 self.DIFFS.append(np.nan)  # NaN representing no split, as we
-    #             else:
-    #                 left_idx, left_distance_value = self.rdp(left = left_idxs[0], right = left_idxs[1], xy_data = xy_data)
-    #                 # In case we have a valid split point
-    #                 if left_idx is not None:
-    #                     self.SPLIT_IDX.append(left_idx)
-    #                     self.LEAF.append(0)
-    #                     self.DIFFS.append(left_distance_value)
-    #                 else:
-    #                     self.SPLIT_IDX.append(np.nan)  # NaN representing no valid split
-    #                     self.LEAF.append(1)  # This segment becomes a LEAF, given no further split points can be found    
-    #                     self.DIFFS.append(np.nan)  # NaN representing no valid split
-
-    #             # 2.1. PROCESS RIGHT SEGMENT
-    #             self.DEPTH.append(i)
-    #             self.LEFT.append(0)
-    #             self.CURRENT_INDICES.append((right_idxs[0], right_idxs[1]-1))
-    #             self.PARENT.append(idx)  
-    #             if i == self.max_depth:
-    #                 self.LEAF.append(1)
-    #                 self.SPLIT_IDX.append(np.nan)  # NaN representing no split, as we have reached the maximum depth
-    #                 self.DIFFS.append(np.nan)  # NaN representing no split, as we
-    #             else:
-    #                 right_idx, right_distance_value = self.rdp(left = right_idxs[0], right = right_idxs[1], xy_data = xy_data)
-    #                 # In case we have a valid split point
-    #                 if right_idx is not None:
-    #                     self.SPLIT_IDX.append(right_idx)
-    #                     self.LEAF.append(0)
-    #                     self.DIFFS.append(right_distance_value)
-    #                 else:
-    #                     self.SPLIT_IDX.append(np.nan)  # NaN representing no valid split
-    #                     self.LEAF.append(1)  # This segment becomes a LEAF, given no further split points can be found    
-    #                     self.DIFFS.append(np.nan)  # NaN representing no valid split
-
-    
-
-# def predict_spline(t_idx: tuple, spline):
-#     """
-#         Function that can be used to conduct a prediction based on a given spline and time indexes. This can be used to reconstruct the original time-series based on the fitted splines.
-#         Args:
-#             - t_idx (tuple): Tuple of two integers representing the start and end indices of the time steps to be considered
-#             - spline (function): the spline function to be evaluated
-#     """
-
-#     start, end = t_idx
-#     t_seg = np.asarray(np.arange(start, end + 1), dtype=float)
-
-#     return spline(t_seg)
-
-# def plot_splines(spline_list, t_idx_list, original_data = None, **kwargs):
-#     """
-#         Function to plot the fitted splines for each segment. This can be used to visualise the final spline approximation of the original time-series.
-#         Args:
-#             - spline_list (list): list of spline functions to be plotted
-#             - t_idx_list (list): list of tuples representing the start and end indices of the time steps corresponding to each spline, relative to an original time scale
-#             - original_data (np.array): 1D array of original values corresponding to the time steps, which will be plotted together with the splines for comparison (default is None, meaning that only the splines will be plotted)
-#             - kwargs: keyword arguments to be passed to the plotting function (e.g., colors, alpha, linewidth, etc.)
-#     """
-
-#     fig, ax = plt.subplots(figsize = (12, 4))
-
-#     # Plotting the original data if not None
-#     if original_data is not None:
-#         ax.plot(np.arange(len(original_data)), original_data, color = kwargs.get('orig_color', 'blue'), alpha = kwargs.get('alpha', 1), linewidth = kwargs.get('linewidth', 1), linestyle = '--', label = 'Original')
-    
-#     # Plotting now the resulting splines
-#     for idx, spline in zip(t_idx_list, spline_list):
-#         start, end = idx
-#         ax.plot(np.arange(start, end + 1), predict_spline(idx, spline), color = kwargs.get('approx_color', 'orange'), alpha = kwargs.get('alpha', 1), linewidth = kwargs.get('linewidth', 1), label = 'Fitted splines' if idx == t_idx_list[0] else None)  # We only add the label for the first spline to avoid duplicate labels in the legend
-#         # Also plotting a vertical line to indicate the split points
-#         ax.axvline(x = start, color = kwargs.get('split_color', 'red'), alpha = kwargs.get('alpha', 1), linestyle = '--', linewidth = kwargs.get('linewidth', 1))  # We only add the label for the first split point to avoid duplicate labels in the legend
-    
-#     ax.set_xlabel('Time')
-#     ax.set_ylabel('Values')
-#     ax.legend()
-
-#     return fig, ax

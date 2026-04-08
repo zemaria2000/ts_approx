@@ -24,7 +24,6 @@ def load_configs():
     
     return configs
 
-
 def set_logging_config(level = logging.INFO,
                        file_name = None):
     """
@@ -44,8 +43,7 @@ def set_logging_config(level = logging.INFO,
                         filename = os.path.join(load_configs().folders.logs, file_name),
                         filemode = 'w')  # 'w' to overwrite the log file for each run
     
-
-# Auxiliary function to store numpy objects in a yaml
+# Auxiliary function to store numpy objects in a json
 def make_serializable(obj):
     if isinstance(obj, dict):
         return {k: make_serializable(v) for k, v in obj.items()}
@@ -61,3 +59,5 @@ def make_serializable(obj):
         return bool(obj)
     else:
         return obj
+
+
