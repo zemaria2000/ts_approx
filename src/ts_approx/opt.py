@@ -28,10 +28,14 @@ class PolyCreator:
         self.original_spline = original_spline
         self.start_idx, self.end_idx = target_idxs
         self.prev_start_idx = prev_start_idx
+        if y_real.ndim == 1:
+            y_real = y_real[None, :]
         self.y_real = y_real
         self.t_step = t_step
         self.t = np.arange(self.start_idx, self.end_idx + self.t_step, self.t_step)
         self.u = self.t - self.start_idx
+        # Auxiliary flag to indicate whether we are working at the initial segment
+        self.is_initial_segment = 1 if self.original_spline is None else 0
         # Defining the constraints for the optimisation process
         self._define_constraints()
 
@@ -46,22 +50,16 @@ class PolyCreator:
         """
             Auxiliary function that will automatically define the continuity and differentiability constraints for the optimisation process
         """
-        # 1. Continuity
-        self.f1_t = self.original_spline(int(self.start_idx - self.prev_start_idx))
-        # 2. Differentiability
-        self.f1_linha_t = self.original_spline(int(self.start_idx - self.prev_start_idx)) - self.original_spline(int(self.start_idx - self.prev_start_idx - self.t_step))
-        # self.f1_linha_t = np.polyder(self.original_spline)(self.start_idx - self.prev_start_idx)
-
-
-    # def _create_poly(self, coeffs):
-    #     """ 
-    #         Given a set of coefficient arrays, it creates a callable polynomial function that can be evaluated at any point in the time array.
-    #     """
-    #     def poly_func(x):
-    #         return sum([c * x**i for i, c in enumerate(coeffs)])
-        
-    #     poly_func.c = np.asarray(coeffs)
-    #     return poly_func
+        # NOTE: If we are working with the initial segment, there is no previous spline to be used as a constraint. In this case, we will not define any constraints for the optimisation process
+        if self.is_initial_segment:
+            self.f1_t = None
+            self.f1_linha_t = None
+        else:
+            # 1. Continuity
+            self.f1_t = self.original_spline(int(self.start_idx - self.prev_start_idx))
+            # 2. Differentiability
+            self.f1_linha_t = self.original_spline(int(self.start_idx - self.prev_start_idx)) - self.original_spline(int(self.start_idx - self.prev_start_idx - self.t_step))
+            # self.f1_linha_t = np.polyder(self.original_spline)(self.start_idx - self.prev_start_idx)
 
 
     #######################################################################
@@ -72,25 +70,33 @@ class PolyCreator:
     def cost_function(self, 
                       x: np.ndarray):
         """
-            Const function based on the MSE between the real values of the time series in the target segment and the values predicted by the new spline, given a set of coefficients.
+            Const function based on the MSE between the real values of the time series in the target segment(s) and the values predicted by the new spline, given a set of coefficients.
             Args:
                 - x: the array of decision variables for the optimisation problem
         """
         # Create an auxiliary matrix for the function variables per sample, that is, with shape (n_samples, n_coeffs)
         y_pred = np.zeros(shape = (len(self.t), len(x) + 2))
-        # Degree 0 term - equal to f1_t
-        y_pred[:, 0] = self.f1_t
-        # Degree 1 term - equal to f1_linha_t * (t - t0)
-        y_pred[:, 1] = self.f1_linha_t * self.u
-        # Higher degree terms - defined by the decision variables
-        for i in range(2, len(x) + 2):
-            y_pred[:, i] = x[i-2]*(self.u)**i
+        
+        if self.is_initial_segment:
+            # Higher degree terms - defined by the decision variables
+            for i in range(0, len(x)):
+                y_pred[:, i] = x[i]*(self.u)**i
+        else:
+            # Degree 0 term - equal to f1_t
+            y_pred[:, 0] = self.f1_t
+            # Degree 1 term - equal to f1_linha_t * (t - t0)
+            y_pred[:, 1] = self.f1_linha_t * self.u
+            # Higher degree terms - defined by the decision variables
+            for i in range(2, len(x) + 2):
+                y_pred[:, i] = x[i-2]*(self.u)**i
 
         # Predictions are the sum of all terms, per row
         y_pred = np.sum(y_pred, axis = 1)
 
-        # MSE between y_pred and y_real
-        return np.mean((y_pred - self.y_real)**2)
+        residuals = self.y_real - y_pred[None, :]
+        return np.mean((residuals)**2)
+        # # SSE between our spline predictions and all real values
+        # return np.sum((self.y_real - y_pred[None, :])**2)
     
     def optimize(self,
                       poly_degree: int = 3,
@@ -107,7 +113,11 @@ class PolyCreator:
         """
         # Create an initial guess, if not provided
         if x0 is None:
-            x0 = np.random.rand(poly_degree - 1)
+            # NOTE: this will depend on whether we have (or not) constraints at the beginning of the spline. When no constraints, we need to create all coefficients!
+            if self.is_initial_segment:
+                x0 = np.random.rand(poly_degree + 1)
+            else:
+                x0 = np.random.rand(poly_degree - 1) # Degree 0 and 1 are automatically defined by the constraints
         
         # Run the optimisation process
         self.opt_res = minimize(fun = self.cost_function,
@@ -116,23 +126,10 @@ class PolyCreator:
                                 options = options)
         
         # Create a polynomial function based on the optimal coefficients found
-        self.opt_coeffs = np.concatenate((np.array([self.f1_t, self.f1_linha_t]), self.opt_res.x))
-        # self.opt_coeffs = np.concatenate((np.array([self.f1_t]), self.opt_res.x))
+        if self.is_initial_segment:
+            self.opt_coeffs = self.opt_res.x
+        else:
+            self.opt_coeffs = np.concatenate((np.array([self.f1_t, self.f1_linha_t]), self.opt_res.x))
         self.opt_coeffs = self.opt_coeffs[::-1]  # Reverse the order of coefficients to match the expected input for the polynomial function
 
         return self.opt_coeffs
-
-    # def optimize(self, poly_degree=3):
-    #     u = self.t - self.start_idx
-
-    #     # Right-hand side after removing the fixed continuity terms
-    #     y_adj = self.y_real - self.f1_t - self.f1_linha_t * u
-
-    #     # Design matrix for the free coefficients
-    #     X = np.column_stack([u**k for k in range(2, poly_degree + 1)])
-
-    #     # Least-squares solution
-    #     beta, *_ = np.linalg.lstsq(X, y_adj, rcond=None)
-
-    #     self.opt_coeffs = np.concatenate(([self.f1_t, self.f1_linha_t], beta))[::-1]
-    #     return self.opt_coeffs
