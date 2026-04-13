@@ -394,7 +394,7 @@ class Plots:
         elif y_true is not None and y_true.ndim == 2:
             for i in range(y_true.shape[0]):
                 ax.plot(x, y_true[i, :], label = 'Original Time Series' if i == 0 else None,
-                        color = self.palettes.blue_palette[i % len(self.palettes.blue_palette)], alpha = 0.3, linewidth = 1)
+                        color = self.palettes.blue_palette[6] if kwargs.get('orig_color') is None else kwargs.get('orig_color'), alpha = 0.3, linewidth = 1)
         # y_pred
         ax.plot(x, y_pred, label = 'Spline Approximation',
                 color = self.palettes.red_palette[6] if kwargs.get('pred_color') is None else kwargs.get('pred_color'), linewidth = 2)
