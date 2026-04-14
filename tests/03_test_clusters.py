@@ -6,20 +6,41 @@
 import numpy as np
 import os
 import pandas as pd
+import tqdm
 from ts_approx.utils import load_configs
 from ts_approx.knn_cluster import ClusterTimeSeries
+from ts_approx.cluster import ClusterTimeSeriesClassifier
 from ts_approx.tree_approx import SplineSegment
 from sklearn.preprocessing import LabelEncoder
 from sklearn.model_selection import train_test_split
-
+from sklearn.metrics import matthews_corrcoef as MCC
+from scipy.spatial.distance import euclidean
+import matplotlib.pyplot as plt
+import seaborn as sns
+palette = sns.color_palette('Paired', n_colors = 16)
 
 
 configs = load_configs()
 SEED = 42
+
 knn_kwargs = {
     'n_neighbors': 3,
     'weights': 'uniform',
     'metric': 'euclidean'
+}
+
+linear_seg_configs = {
+    'max_depth': 5,
+    'min_segment_len': 5,
+    'criterium': 'rdp',
+    'min_diff': 0.001
+}
+
+spline_configs = {
+    'max_degree': 4,
+    'perf_criterium': 'mse',
+    'comp_criterium': 'lin_norm',
+    'comp_penalty_term': 0.05
 }
 
 
@@ -34,12 +55,33 @@ if __name__ == '__main__':
     # 2. QUICK DATA PROCESSING
     le = LabelEncoder()
     labels = le.fit_transform(labels)
-    X, testX, y, testY = train_test_split(data, labels, test_size = 0.15, random_state = SEED)
+    X, testX, y, testY = train_test_split(data, labels, test_size = 0.15, random_state = SEED, stratify = labels)
 
     # 3. TEST THE CLUSTERING
-    cluster = ClusterTimeSeries(X, y)
-    relevant_samples_idx, perf_df = cluster.identify_relevant_samples(n_splits = 5,
-                                                                        knn_params = knn_kwargs)
-    clusters = cluster.clusters_1(relevant_samples_idx = relevant_samples_idx)
+    cluster_clf = ClusterTimeSeriesClassifier(X, y)
+    # Create our clusters
+    cluster_clf.create_clusters(#n_clusters = [5, 5, 7],
+                            n_clusters = 4,
+                            min_samples_per_cluster = 25,
+                            random_state = SEED)
+    # Create now our classifier 
+    cluster_clf.fit_classifier(linear_seg_configs = linear_seg_configs, 
+                               spline_configs = spline_configs)
+    spline_preds = cluster_clf.spline_predict()
+    # Plotting our spline segment preds!!
+    for i, (spline, preds) in enumerate(zip(cluster_clf.splines, spline_preds)):
+        label = cluster_clf.cluster_labels[i]
+        fig, ax = spline.plots.plot_predictions(x = spline.t,
+                                                    y_pred = preds,
+                                                    y_true = spline.y,
+                                                    split_points = spline.SPLIT_IDX,
+                                                    orig_color = palette[2*label + 1],
+                                                    pred_color = 'black',
+                                                )
+    y_pred, distances = cluster_clf.predict(spline_preds, 
+                                            metric = 'euclidean', 
+                                            return_distances = True)
     
-
+    # Evaluate the performance of the classifier
+    mcc_score = MCC(y, y_pred)
+    print(f'Matthews Correlation Coefficient: {mcc_score:.4f}')

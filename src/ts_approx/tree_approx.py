@@ -482,7 +482,8 @@ class SplineSegment:
                                                target_idxs = (start, end),
                                                prev_start_idx = None,
                                                y_real = y_seg)
-                        coeffs = poly_opt.optimize(poly_degree = deg)
+                        coeffs = poly_opt.optimize(poly_degree = deg, 
+                                                   options = {'xatol': 1e-8, 'disp': False})
                     spline = np.poly1d(coeffs)
                     splines.append(spline)
 
@@ -510,7 +511,7 @@ class SplineSegment:
                                                target_idxs = (start, end),
                                                prev_start_idx = prev_start_idx,
                                                y_real = y_seg)
-                        coeffs = poly_opt.optimize(poly_degree = deg)
+                        coeffs = poly_opt.optimize(poly_degree = deg, options = {'xatol': 1e-8, 'disp': False})
                         spline = np.poly1d(coeffs)
                     
                     splines.append(spline)
@@ -527,7 +528,7 @@ class SplineSegment:
                                                 comp_penalty_term = comp_penalty_term)
                 result.append(score)
             
-            print(result)
+            # print(result)
 
             # Choosing the best results
             best_spline_idx = np.argmin(result)
