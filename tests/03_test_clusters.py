@@ -30,8 +30,8 @@ knn_kwargs = {
 }
 
 linear_seg_configs = {
-    'max_depth': 5,
-    'min_segment_len': 5,
+    'max_depth': 8,
+    'min_segment_len': 10,
     'criterium': 'rdp',
     'min_diff': 0.001
 }
@@ -39,7 +39,7 @@ linear_seg_configs = {
 spline_configs = {
     'max_degree': 4,
     'perf_criterium': 'mse',
-    'comp_criterium': 'lin_norm',
+    'comp_criterium': 'ln',
     'comp_penalty_term': 0.05
 }
 
@@ -47,8 +47,8 @@ spline_configs = {
 if __name__ == '__main__':
 
     # 1. LOAD THE DATA 
-    train_df = pd.read_csv(os.path.join(configs.folders.data, 'CBF', 'CBF_TRAIN.tsv'), sep = '\t', header = None)
-    test_df = pd.read_csv(os.path.join(configs.folders.data, 'CBF', 'CBF_TEST.tsv'), sep = '\t', header = None)
+    train_df = pd.read_csv(os.path.join(configs.folders.data, 'ECG200', 'ECG200_TRAIN.tsv'), sep = '\t', header = None)
+    test_df = pd.read_csv(os.path.join(configs.folders.data, 'ECG200', 'ECG200_TEST.tsv'), sep = '\t', header = None)
     data = np.concatenate((train_df.iloc[:, 1:].values, test_df.iloc[:, 1:].values), axis = 0)
     labels = np.concatenate((train_df.iloc[:, 0].values, test_df.iloc[:, 0].values), axis = 0)
 
@@ -58,13 +58,14 @@ if __name__ == '__main__':
     X, testX, y, testY = train_test_split(data, labels, test_size = 0.15, random_state = SEED, stratify = labels)
 
     # 3. TEST THE CLUSTERING
-    cluster_clf = ClusterTimeSeriesClassifier(X, y)
+    cluster = ClusterTimeSeriesClassifier(X, y)
     # Create our clusters
-    cluster_clf.create_clusters(#n_clusters = [5, 5, 7],
-                            n_clusters = 4,
-                            min_samples_per_cluster = 25,
+    cluster.create_clusters(#n_clusters = [5, 5, 7],
+                            n_clusters = 5,
+                            min_samples_per_cluster = 2,
                             random_state = SEED)
     # Create now our classifier 
+    cluster_clf = cluster.Classifier(cluster)
     cluster_clf.fit_classifier(linear_seg_configs = linear_seg_configs, 
                                spline_configs = spline_configs)
     spline_preds = cluster_clf.spline_predict()
@@ -79,9 +80,10 @@ if __name__ == '__main__':
                                                     pred_color = 'black',
                                                 )
     y_pred, distances = cluster_clf.predict(spline_preds, 
-                                            metric = 'euclidean', 
+                                            testX,
+                                            metric = 'sqeuclidean', 
                                             return_distances = True)
     
     # Evaluate the performance of the classifier
-    mcc_score = MCC(y, y_pred)
+    mcc_score = MCC(testY, y_pred)
     print(f'Matthews Correlation Coefficient: {mcc_score:.4f}')
