@@ -5,3 +5,4 @@ folders:
   notebooks: 'notebooks'
   results: 'results'
   logs: 'logs'
+  optimisations: 'optimisations'
