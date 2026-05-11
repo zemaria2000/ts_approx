@@ -35,8 +35,8 @@ class Plots:
         plt.rcParams['axes.linewidth'] = 1.0
         # Use LaTeX for rendering text
         plt.rcParams['text.usetex'] = True
-        plt.rcParams['font.family'] = 'sans-serif'
-        plt.rcParams['font.sans-serif'] = 'CMU'
+        # plt.rcParams['font.family'] = 'sans-serif'
+        # plt.rcParams['font.sans-serif'] = 'CMU'
         plt.rcParams['text.latex.preamble'] = r'\usepackage{amsmath}'
 
     def _create_palettes(self):
@@ -373,7 +373,7 @@ class Plots:
     ################################# TIME SERIES PLOTS #################################
     #####################################################################################
 
-    def plot_predictions(self, x, y_true, y_pred, 
+    def plot_predictions(self, x, y_pred, y_true = None ,
                          split_points: list = None,
                          **kwargs):
         """
@@ -387,11 +387,17 @@ class Plots:
         """
         fig, ax = plt.subplots(figsize = (12, 4) if kwargs.get('figsize') is None else kwargs.get('figsize'))
         # y_true
-        ax.plot(x, y_true, label = 'Original Time Series', 
-                color = self.palettes.blue_palette[6] if kwargs.get('orig_color') is None else kwargs.get('orig_color'), linewidth = 1)
+        if y_true is not None and (y_true.ndim == 1 or (y_true.ndim == 2 and y_true.shape[0] == 1)):
+            y_true = y_true.flatten()
+            ax.plot(x, y_true, label = 'Original Time Series', 
+                    color = self.palettes.blue_palette[6] if kwargs.get('orig_color') is None else kwargs.get('orig_color'), linewidth = 1)
+        elif y_true is not None and y_true.ndim == 2:
+            for i in range(y_true.shape[0]):
+                ax.plot(x, y_true[i, :], label = 'Original Time Series' if i == 0 else None,
+                        color = self.palettes.blue_palette[6] if kwargs.get('orig_color') is None else kwargs.get('orig_color'), alpha = 0.3, linewidth = 1)
         # y_pred
         ax.plot(x, y_pred, label = 'Spline Approximation',
-                color = self.palettes.red_palette[6] if kwargs.get('pred_color') is None else kwargs.get('pred_color'), linewidth = 1)
+                color = self.palettes.red_palette[6] if kwargs.get('pred_color') is None else kwargs.get('pred_color'), linewidth = 2)
         # split points
         if split_points is not None:
             for sp in split_points:

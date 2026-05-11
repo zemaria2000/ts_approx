@@ -23,7 +23,9 @@ class SplineSegment:
                 - original_data (np.array): 1D array of original values corresponding to the time steps
         """
 
-        self.t = np.arange(len(original_data))
+        if original_data.ndim == 1:
+            original_data = original_data.reshape(1, -1)
+        self.t = np.arange(original_data.shape[1])  # Assuming that the time steps are represented by the column indexes of the original data
         self.y = original_data
         self.plots = Plots()
 
@@ -52,7 +54,46 @@ class SplineSegment:
         d = np.fabs(cross2d/np.linalg.norm(diff))
         index = np.argmax(d)
         return d, index
+    
+    def _perpendicular_distances_multiple_samples(self, start: int, end: int, agg: str = 'sum'):
+        """
+            Will compute the perpendicular distances from the points to the straight line defined by the left and right point for multiple samples, and aggregate them based on the function provided.
+            Args:
+                - start (int): index of the left point of the segment
+                - end (int): index of the right point of the segment
+                - agg (str): the aggregation method to use to aggregate the perpendicular distances of the different samples (available options for now - 'sum', 'mean', 'max')
+        """
+        t_seg = self.t[start:end]
+        Y_seg = self.y[:, start:end]
 
+        # Retrieve left and right points from each sample
+        pts = np.stack([
+            np.broadcast_to(t_seg, Y_seg.shape),
+            Y_seg
+        ], axis=-1)
+        start_pts = pts[:, 0, :]
+        end_pts = pts[:, -1, :]
+
+        # Perpendicular distances
+        diff = end_pts - start_pts
+        shifted = pts - start_pts[:, None, :]
+        cross2d = diff[:, None, 0] * shifted[:, :, 1] - diff[:, None, 1] * shifted[:, :, 0]    # NOTE: None automatically expands the dimensions of the array
+        d = np.fabs(cross2d/np.linalg.norm(diff, axis = 1, keepdims = True))
+        # First and last points do not matter, as they will always have a distance of 0, so we can set them to -inf
+        d[:, 0] = -np.inf
+        d[:, -1] = -np.inf
+
+        # Aggregation of the distances
+        if agg == 'sum':
+            agg_d = np.sum(d, axis = 0)
+        elif agg == 'mean':
+            agg_d = np.mean(d, axis = 0)
+        elif agg == 'max':
+            agg_d = np.max(d, axis = 0)
+        
+        index = np.nanargmax(agg_d)
+
+        return agg_d, index
 
     def _create_linear_spline(self, t_idx: tuple):
         """
@@ -90,14 +131,16 @@ class SplineSegment:
         # 1. Performance of the spline
         start_spline, end_spline = target_indexes_splines
         start_real, end_real = target_indexes_real
-        y_true = self.y[start_real:end_real]
+        y_true = self.y[:, start_real:end_real]
         y_pred = spline(np.arange(start_spline, end_spline + 1))
+
+        residuals = y_true - y_pred[None, :]
         if perf_criterium.lower() == 'mse':
-            perf_crit = np.mean((y_true - y_pred)**2)
+            perf_crit = np.mean((residuals)**2)
         elif perf_criterium.lower() == 'rmse':
-            perf_crit = np.sqrt(np.mean((y_true - y_pred)**2))
+            perf_crit = np.sqrt(np.mean((residuals)**2))
         elif perf_criterium.lower() == 'mae':
-            perf_crit = np.mean(np.abs(y_true - y_pred))
+            perf_crit = np.mean(np.abs(residuals))
         
         # 2. Cmoplexity of the spline
         if comp_criterium.lower() == 'lin':
@@ -115,17 +158,6 @@ class SplineSegment:
         
         return perf_crit + comp_penalty_term*comp_crit
 
-    # def _list_to_array(self):
-    #     """
-    #         Auxiliary function to convert the lists used to store the tree structure into numpy arrays, which will be used for the prediction process.
-    #     """
-    #     self.LEFT = np.array(self.LEFT)
-    #     self.PARENT = np.array(self.PARENT)
-    #     self.DEPTH = np.array(self.DEPTH)
-    #     self.SPLIT_IDX = np.array(self.SPLIT_IDX)
-    #     self.LEAF = np.array(self.LEAF)
-    #     self.DIFFS = np.array(self.DIFFS)
-
     def _predict_individual_segment(self, spline, start: int, end: int):
         """
             Auxiliary function that will allow us to predict the values of specific spline for a given segment defined by its start and end time indexes.
@@ -141,43 +173,32 @@ class SplineSegment:
     ####################### CREATE LINEAR SEGMENTS #######################
     ######################################################################
 
-    def rdp(self, left: int, right: int):
+    def rdp(self, left: int, right: int, agg: str = 'sum'):
         """
+            Previously a function that would find the optimal split point for an array, it is now being adapted to deal with several samples.
             Function that will apply the RDP algorithm to find the point with the maximum perpendicular distance to the linear spline defined by the left and right points. This will be used to find candidate splits for our tree-based segmentation.
             Args:
                 - left (int): index of the left point of the segment
                 - right (int): index of the right point of the segment
-                - xy_data (np.ndarray): numpy array of shape (n, 2) containing the time steps and corresponding values of the original data, which will be used to calculate the perpendicular distance to the linear spline
+                - agg (str): the aggregation method to use to aggregate the perpendicular distances of the different samples (available options for now - 'sum', 'mean', 'max')
         """
-        pt = self.xy_data[left:right]  # Points between the left and right points, which will be used to calculate the perpendicular distance to the linear spline defined by the left and right points
-
+        seg_len = right - left
         # Initial verification - minimum length
-        if len(pt) < self.min_segment_len:
-            print(f"Segment too short: length {len(self.xy_data)} is less than minimum segment length {self.min_segment_len}. No split will be considered for this segment.")
+        if seg_len < self.min_segment_len:
+            print(f"Segment too short: length {seg_len} is less than minimum segment length {self.min_segment_len}. No split will be considered for this segment.")
             return None, None
         
-        # # Calculate the perpendicular distance from the points to the straight line defined by the left and right point
-        # d, index = self._perpendicular_distance_points(pt = pt, start = pt[0], end = pt[-1])
-        # # Check if the maximum perpendicular distance is less than the minimum difference threshold
-        # if d[index] < self.min_diff:
-        #     return None, None
-        # # Check if the resulting split would create segments that are too small
-        # elif (left + index - left) < self.min_segment_len or (right - (left + index)) < self.min_segment_len:
-        #     print(f"Split point at index {left + index} would create segments that are too small. No split will be considered for this segment.")
-        #     return None, None
-        # else:
-        #     return left + index, d[index]
-
         iter = True
-        d, _ = self._perpendicular_distance_points(pt = pt, start = pt[0], end = pt[-1])
-        idx = np.argmax(d)
+        # d, _ = self._perpendicular_distance_points(pt = pt, start = pt[0], end = pt[-1])
+        d, _ = self._perpendicular_distances_multiple_samples(start = left, end = right)
+        idx = np.nanargmax(d)
         while iter and idx is not None:
             if d[idx] < self.min_diff:
                 return None, None
             elif (left + idx - left) < self.min_segment_len or (right - (left + idx)) < self.min_segment_len:
                 # print(f"Split point at index {left + idx} would create segments that are too small. No split will be considered for this segment.")
                 d[idx] = -1  # Set the distance of this point to -1 to exclude it from the next iteration
-                idx = np.argmax(d)
+                idx = np.nanargmax(d)
             else:
                 iter = False
         if idx is not None:
@@ -191,11 +212,12 @@ class SplineSegment:
             Args:
                 - xy_data (np.ndarray): numpy array of shape (n, 2) containing the time steps and corresponding values of the original data
         """
-        # Instantiate class and extract the area thresholds
-        self.vw = vw.Simplifier(self.xy_data)
-        area_thresholds = self.vw.thresholds
+        raise NotImplementedError("This function is not implemented yet. It will be implemented in the future to generate the possible split indexes based on the Visvalingam-Wyatt method.")
+        # # Instantiate class and extract the area thresholds
+        # self.vw = vw.Simplifier(self.xy_data)
+        # area_thresholds = self.vw.thresholds
 
-        return area_thresholds
+        # return area_thresholds
 
     def _initialise_root_node(self,
                               criterium: str = 'rdp'):
@@ -226,32 +248,33 @@ class SplineSegment:
         
         # Implementing the Visvalingam-Wyatt criterium
         if criterium == 'vis-wya':
-            self.vis_wya_thresholds_idx = self.original_thresholds_idx.copy()
-            candidate_idxs = self.vis_wya_thresholds_idx
-            # Iterate to gather the new candidate split idx
-            iter = True
-            candidate_split_idx = candidate_idxs[0] if len(candidate_idxs) > 0 else None
-            while iter and candidate_split_idx is not None:
-                # Check if this split index results in valid segments, i.e., segments that comply with the min_segment_len criterium
-                if np.abs(candidate_split_idx - 0) < self.min_segment_len or np.abs(len(self.t) - 1 - candidate_split_idx) < self.min_segment_len:  # NOTE: abs just to guarantee that we can use this function for both left and right segments
-                    candidate_idxs = candidate_idxs[1:]  # Remove the candidate split index that does not comply with the min_segment_len criterium and move to the next one
-                    candidate_split_idx = candidate_idxs[0] if len(candidate_idxs) > 0 else None
-                else:
-                    iter = False     
-            # In case we have a valid point
-            if candidate_split_idx is not None:
-                self.SPLIT_IDX.append(candidate_split_idx)
-                self.LEAF.append(0)
-                self.DIFFS.append(np.nan) # NOTE: for now, we are not using this
-                # Removing impossible indexes
-                self.vis_wya_thresholds_idx = [index for index in self.vis_wya_thresholds_idx if index != candidate_split_idx]
-                self.vis_wya_thresholds_idx = [index for index in self.vis_wya_thresholds_idx if np.abs((candidate_split_idx - index)) >= self.min_segment_len and np.abs(((candidate_split_idx + self.min_segment_len) - index)) >= self.min_segment_len]
-            else:           
-                self.SPLIT_IDX.append(np.nan)  
-                self.LEAF.append(1)  
-                self.DIFFS.append(np.nan)
-            logger.debug(f"Root node initialised with split index {candidate_split_idx} using Visvalingam-Wyatt criterium.")
-            return
+            raise NotImplementedError("The Visvalingam-Wyatt criterium is not implemented yet. It will be implemented in the future to generate the initial split index for the root node based on the Visvalingam-Wyatt method.")
+            # self.vis_wya_thresholds_idx = self.original_thresholds_idx.copy()
+            # candidate_idxs = self.vis_wya_thresholds_idx
+            # # Iterate to gather the new candidate split idx
+            # iter = True
+            # candidate_split_idx = candidate_idxs[0] if len(candidate_idxs) > 0 else None
+            # while iter and candidate_split_idx is not None:
+            #     # Check if this split index results in valid segments, i.e., segments that comply with the min_segment_len criterium
+            #     if np.abs(candidate_split_idx - 0) < self.min_segment_len or np.abs(len(self.t) - 1 - candidate_split_idx) < self.min_segment_len:  # NOTE: abs just to guarantee that we can use this function for both left and right segments
+            #         candidate_idxs = candidate_idxs[1:]  # Remove the candidate split index that does not comply with the min_segment_len criterium and move to the next one
+            #         candidate_split_idx = candidate_idxs[0] if len(candidate_idxs) > 0 else None
+            #     else:
+            #         iter = False     
+            # # In case we have a valid point
+            # if candidate_split_idx is not None:
+            #     self.SPLIT_IDX.append(candidate_split_idx)
+            #     self.LEAF.append(0)
+            #     self.DIFFS.append(np.nan) # NOTE: for now, we are not using this
+            #     # Removing impossible indexes
+            #     self.vis_wya_thresholds_idx = [index for index in self.vis_wya_thresholds_idx if index != candidate_split_idx]
+            #     self.vis_wya_thresholds_idx = [index for index in self.vis_wya_thresholds_idx if np.abs((candidate_split_idx - index)) >= self.min_segment_len and np.abs(((candidate_split_idx + self.min_segment_len) - index)) >= self.min_segment_len]
+            # else:           
+            #     self.SPLIT_IDX.append(np.nan)  
+            #     self.LEAF.append(1)  
+            #     self.DIFFS.append(np.nan)
+            # logger.debug(f"Root node initialised with split index {candidate_split_idx} using Visvalingam-Wyatt criterium.")
+            # return
 
     def _expand_node(self, 
                     prev_node_idx: int,
@@ -356,7 +379,7 @@ class SplineSegment:
         self.max_depth = max_depth
         self.min_segment_len = min_segment_len
         self.min_diff = min_diff
-        self.xy_data = np.column_stack((self.t, self.y))
+        # self.xy_data = np.column_stack((self.t, self.y))
 
         # Variable intialisation
         self.SPLIT_IDX = []             # List to store the index of the split point for each segment
@@ -443,7 +466,7 @@ class SplineSegment:
                 end = end + 3  # NOTE: Just to add some more points to the right of the segment, which will be useful for the fitting of the splines, as it will give us more information about the tendency of the signal in that segment. This is especially important for the last segments, which may have a very small number of points.
             t_seg = np.asarray(self.t[start:end + 1], dtype=float)
             u = t_seg - start
-            y_seg = np.asarray(self.y[start:end + 1], dtype=float)
+            y_seg = np.asarray(self.y[:, start:end + 1], dtype=float)
 
             # Empty variable initialisation for the coefficients
             splines = []
@@ -455,7 +478,12 @@ class SplineSegment:
                     if deg == 0:
                         coeffs = np.mean(y_seg)
                     else:
-                        coeffs = np.polyfit(u, y_seg, deg = deg)
+                        poly_opt = PolyCreator(original_spline = None,
+                                               target_idxs = (start, end),
+                                               prev_start_idx = None,
+                                               y_real = y_seg)
+                        coeffs = poly_opt.optimize(poly_degree = deg, 
+                                                   options = {'xatol': 1e-8, 'disp': False})
                     spline = np.poly1d(coeffs)
                     splines.append(spline)
 
@@ -483,7 +511,7 @@ class SplineSegment:
                                                target_idxs = (start, end),
                                                prev_start_idx = prev_start_idx,
                                                y_real = y_seg)
-                        coeffs = poly_opt.optimize(poly_degree = deg)
+                        coeffs = poly_opt.optimize(poly_degree = deg, options = {'xatol': 1e-8, 'disp': False})
                         spline = np.poly1d(coeffs)
                     
                     splines.append(spline)
@@ -500,7 +528,7 @@ class SplineSegment:
                                                 comp_penalty_term = comp_penalty_term)
                 result.append(score)
             
-            print(result)
+            # print(result)
 
             # Choosing the best results
             best_spline_idx = np.argmin(result)
@@ -508,9 +536,9 @@ class SplineSegment:
             self.DEGREE[leaf_idx] = len(splines[best_spline_idx].c) - 1
 
             # MSE calculation
-            y_true = self.y[t_seg.astype(int)]
+            y_true = self.y[:, t_seg.astype(int)]
             y_pred = self.SPLINES[leaf_idx](t_seg)
-            self.MSE[leaf_idx] = np.mean((y_true - y_pred)**2)
+            self.MSE[leaf_idx] = np.mean((y_true - y_pred[None, :])**2)
     
             logger.debug(f"Best spline for segment {leaf_idx} (time indexes {self.CURRENT_INDICES[leaf_idx][0]}-{self.CURRENT_INDICES[leaf_idx][1]}) selected with degree {best_spline_idx} and score {result[best_spline_idx]}.")
 
@@ -576,34 +604,32 @@ class SplineSegment:
     
 if __name__ == '__main__':
 
-    # 1. LOAD OUR DATA
-    data_path = os.path.join(os.getcwd(), 'data', 'ECG200')
-    df = pd.read_csv(os.path.join(data_path, 'ECG200_TRAIN.tsv'), sep = '\t', header = None)
-    data = df.iloc[:, 1:].values
-    labels = df.iloc[:, 0].values
-    time = np.arange(data.shape[1])
+    # LOAD OUR DATA
+    data = np.load('../data/CBF/class_0_group.npy')
 
-    # Define splits based on the selected criterium
-    spline_segmenter = SplineSegment(data[0, :])
+    # DEFINE THE SPLIT POINTS
+    spline_segmenter = SplineSegment(data)
     spline_segmenter.define_split_points(max_depth = 3, min_segment_len = 5, criterium = 'rdp', min_diff = 0.05)   # Criterium can be 'rdp' or 'vis-wya'
 
-    # 3. PLOT THE LINEAR SEGMENTS
-    fig, ax = spline_segmenter.plot_linear_segments()
-    plt.show()
-
-    # 4. CREATE AND EVALUATE DIFFERENT DEGREES SPLINES
+    # CREATE AND EVALUATE DIFFERENT DEGREES SPLINES
     spline_segmenter.create_splines(max_degree = 4, perf_criterium = 'mae', comp_criterium = 'lin_norm', comp_penalty_term = 0.05)
     preds = spline_segmenter.predict()
 
-    # # 5. PLOTTING OUR FITTED SPLINES
+    # PLOTTING OUR FITTED SPLINES
 
-    # # Choosing the splines + time segments
-    # leaf_idx = [idx for idx in range(len(spline_segmenter.LEAF)) if spline_segmenter.LEAF[idx] == 1]
-    # splines_to_plot = [spline_segmenter.SPLINES[idx] for idx in leaf_idx]
-    # t_idx_to_plot = [spline_segmenter.CURRENT_INDICES[idx] for idx in leaf_idx]
+    # Choosing the splines + time segments
+    leaf_idx = [idx for idx in range(len(spline_segmenter.LEAF)) if spline_segmenter.LEAF[idx] == 1]
+    splines_to_plot = [spline_segmenter.SPLINES[idx] for idx in leaf_idx]
+    t_idx_to_plot = [spline_segmenter.CURRENT_INDICES[idx] for idx in leaf_idx]
 
-    # fig, ax = plot_splines(spline_list = splines_to_plot, t_idx_list = t_idx_to_plot, original_data = data[0, :])
+    fig, ax = spline_segmenter.plots.plot_predictions(x = spline_segmenter.t,
+                                                      y_pred = preds,
+                                                      y_true = None,
+                                                      split_points = spline_segmenter.SPLIT_IDX)
+    for i, sample in enumerate(spline_segmenter.y):
+        ax.plot(spline_segmenter.t, sample, color = spline_segmenter.plots.palettes.blue_palette[i % len(spline_segmenter.plots.palettes.blue_palette)], alpha = 0.3, linewidth = 1, label = 'Original' if i == 0 else None)
     
+    plt.show()
     
     # plt.show()
 
