@@ -24,57 +24,20 @@ from munch import Munch
 ####################### INITIAL CONFIGS #######################
 ###############################################################
 
-# Base configs
 DS_NAME = 'ItalyPowerDemand'
-SEED = 42
-DR_MODEL_NAME = 'ae'
-DR_MODEL_KWARGS= dict(
-    hidden_layers = [32, 16],
-    latent_dim = 8,
-    activation = 'leaky_relu',
-    dropout_rate = 0.0,
-    lr = 0.001,
-    # l1_reg = 0.0001,
-    seed = SEED
-)
-DR_FIT_KWARGS = dict(
-    epochs = 500,
-    batch_size = 32,
-    validation_split = 0.2,
-    callbacks = [callbacks.EarlyStopping(monitor = 'val_loss', patience = 20, mode = 'min', restore_best_weights = True)]
-)
-KNN_KWARGS = dict(
-    n_neighbors = 7,
-    weights = 'uniform',
-    metric = 'euclidean',
-)
+# Loading the base configs
 CONFIGS = load_configs()
 fig_path = os.path.join(CONFIGS.folders.figures, 'Initial Tests', DS_NAME)
 os.makedirs(fig_path, exist_ok = True)
 
 
-# EXPLANATION CONFIGURATIONS
-eps = 1e-6
-Y_GRID = 15
-N_PATHS = 200
-DEG = 15
-MIN_SAMPLES_PER_GROUP = 0.1   # This can be either an absolute number or a percentage of the total number of samples in the combo
-
-# SPLINE CONFIGURATIONS
-LIN_SEG_CONFIGS = {
-    'max_depth': 8,
-    'min_segment_len': 4,
-    'criterium': 'rdp',
-    'min_diff': 0.001
-}
-
-SPLINE_CONFIGS = {
-    'max_degree': 4,
-    'perf_criterium': 'mse',
-    'comp_criterium': 'ln',
-    'comp_penalty_term': 0.05
-}
-
+# Base configs
+general_configs = CONFIGS.general_configs
+encode_configs = CONFIGS.encode_configs
+synth_dataset_configs = CONFIGS.synth_dataset_configs
+grouping_configs = CONFIGS.grouping_configs
+explanation_configs = CONFIGS.explanation_configs
+spline_configs = CONFIGS.spline_configs
 
 
 if __name__ == '__main__':
@@ -98,7 +61,7 @@ if __name__ == '__main__':
     #################### 2. FIT BLACK-BOX MODEL ####################
     ################################################################
 
-    bb_model = RocketClassifier(rocket_transform = 'minirocket', random_state = SEED)
+    bb_model = RocketClassifier(rocket_transform = 'minirocket', random_state = int(general_configs.seed))
     bb_model.fit(trainX, trainY)
     bb_preds = bb_model.predict(testX)
 
@@ -114,10 +77,11 @@ if __name__ == '__main__':
     ess_sampler = ESSSampler(X = trainX, 
                             y = trainY,
                             bb_model = bb_model,
-                            dr_model_name = DR_MODEL_NAME)
+                            dr_model_name = encode_configs.dr_model,
+                            seed = int(general_configs.seed))
     
     # Fit the DR model
-    dr_model, encoder, decoder, history = ess_sampler.fit_dr_approach(dr_kwargs = DR_MODEL_KWARGS, fit_kwargs = DR_FIT_KWARGS)
+    dr_model, encoder, decoder, history = ess_sampler.fit_dr_approach(dr_kwargs = encode_configs.dr_hyperparams, fit_kwargs = encode_configs.fit_configs)
     print(f'\nDR model has been successfully fitted to the data. Final train loss: {history.history["loss"][-1]:.4f}, final val loss: {history.history["val_loss"][-1]:.4f}')
     print()
 
@@ -125,11 +89,11 @@ if __name__ == '__main__':
     fig, ax = plt.subplots(figsize = (8, 6))
     ax.plot(history.history['loss'], label = 'Train Loss', color = plots.palettes.custom_palette[0])
     ax.plot(history.history['val_loss'], label = 'Val Loss', color = plots.palettes.custom_palette[2])
-    ax.set_title(f'{DR_MODEL_NAME.upper()} Training History')
+    ax.set_title(f'{encode_configs.dr_model.upper()} Training History')
     ax.set_xlabel('Epochs')
     ax.set_ylabel('Loss')
     ax.legend()
-    fig.savefig(os.path.join(fig_path, f'1_{DR_MODEL_NAME}_training_history.pdf'), dpi = 300)
+    fig.savefig(os.path.join(fig_path, f'1_{encode_configs.dr_model}_training_history.pdf'), dpi = 300)
 
     # Plot reconstruction quality
     test_reconstructions = dr_model.predict(testX)
@@ -144,18 +108,18 @@ if __name__ == '__main__':
         axes[i].set_xlabel('Time Steps')
         axes[i].set_ylabel('Value')
     plt.tight_layout()
-    fig.savefig(os.path.join(fig_path, f'2_{DR_MODEL_NAME}_reconstruction_quality.pdf'), dpi = 300)
+    fig.savefig(os.path.join(fig_path, f'2_{encode_configs.dr_model}_reconstruction_quality.pdf'), dpi = 300)
+    
     # Create the synthetic dataset
     synth_encodedX, synthY, init_indices = ess_sampler.generate_synth_dataset(
-                                                    n_samples = 5000,
-                                                    n_original_samples = 20,
-                                                    seed = SEED
+                                                    seed = int(general_configs.seed),
+                                                    **synth_dataset_configs
                                                     )
     synthX = ess_sampler.decode_data(synth_encodedX)
 
     # Visual representation of the encoded space
     train_encodedX = encoder.predict(trainX)
-    if DR_MODEL_KWARGS['latent_dim'] == 2:
+    if encode_configs.dr_hyperparams.latent_dim == 2:
         fig, axes = plt.subplots(ncols = 2, figsize = (16, 5))
         # 1. Original samples in the encoded space
         sns.scatterplot(x = train_encodedX[:, 0], y = train_encodedX[:, 1], hue = trainY, palette = plots.palettes.custom_palette, alpha = 0.6, ax = axes[0])
@@ -171,7 +135,7 @@ if __name__ == '__main__':
         axes[1].set_title('Synthetic Samples in Encoded Space')
         plt.tight_layout()
 
-        fig.savefig(os.path.join(fig_path, f'3_{DR_MODEL_NAME}_encoded_space.pdf'), dpi = 300)
+        fig.savefig(os.path.join(fig_path, f'3_{encode_configs.dr_model}_encoded_space.pdf'), dpi = 300)
     
 
     ################################################################
@@ -181,11 +145,11 @@ if __name__ == '__main__':
     synth_boundary_samples_idx, synth_remaining_samples_idx, synth_ds_info = identify_boundary_samples(
                                                                                     encoded_X = synth_encodedX, 
                                                                                     labels = synthY, 
-                                                                                    knn_kwargs = KNN_KWARGS, 
-                                                                                    min_proportion = 0.15
+                                                                                    min_proportion = float(grouping_configs.min_proportion),
+                                                                                    knn_kwargs = grouping_configs.knn_hyperparams, 
                                                                                     )
     
-    if DR_MODEL_KWARGS['latent_dim'] == 2:
+    if encode_configs.dr_hyperparams.latent_dim == 2:
 
         fig, ax = plt.subplots(figsize = (10, 6))
         # Boundary samples
@@ -205,7 +169,7 @@ if __name__ == '__main__':
                         ax = ax)
         ax.set_xlabel('Latent Dim 1')
         ax.set_ylabel('Latent Dim 2')
-        fig.savefig(os.path.join(fig_path, f'4_{DR_MODEL_NAME}_boundary_samples.pdf'), dpi = 300)
+        fig.savefig(os.path.join(fig_path, f'4_{encode_configs.dr_model}_boundary_samples.pdf'), dpi = 300)
 
     print("\nSynthetic sample generation has succesffuly finished\n")
 
@@ -226,8 +190,8 @@ if __name__ == '__main__':
 
         # 1. Discretize our sample domain 
         y_bins = create_position_grid(bounds = (np.min(combo_samples), np.max(combo_samples)),
-                                      y_grid = Y_GRID,
-                                      eps = eps)
+                                      y_grid = explanation_configs.discretization.y_grid,
+                                      eps = float(general_configs.eps))
         synthX_position_grid = assign_to_grid(samples = combo_samples,
                                               y_bins = y_bins)
                                               
@@ -236,36 +200,36 @@ if __name__ == '__main__':
         # 2. Compute the transition probabilities
         init_synth_transition_probs, synth_transition_probs = retrieve_path_probabilities(n_timesteps = combo_samples.shape[1],
                                                                                           position_grid = synthX_position_grid,
-                                                                                          y_grid = Y_GRID)
+                                                                                          y_grid = explanation_configs.discretization.y_grid)
         top_paths, top_log_probs, top_probs = top_k_viterbi_paths(initial_probs = init_synth_transition_probs,
                                                                   transition_probs = synth_transition_probs,
-                                                                  eps = eps,
-                                                                  k_final = N_PATHS,
-                                                                  prob_threshold = 0.0001)
+                                                                  eps = float(general_configs.eps),
+                                                                  k_final = explanation_configs.path_selection.n_viterbi_paths,
+                                                                  prob_threshold = explanation_configs.path_selection.prob_threshold)
         
 
         # 3. From these paths, select the N most diverse ones to be used as the "centroids"
         top_diverse_paths = select_n_diverse_paths(paths = top_paths, 
                                                    probs = top_probs,
-                                                   w_dist = 0.5, 
+                                                   w_dist = explanation_configs.path_selection.w_dist, 
                                                    )
 
         # 4. Auxiliary step to create chain code encodings for the samples + selected paths
-        synthX_chain_codes = create_chain_code_encoding(samples = synthX_position_grid, deg = DEG)
+        synthX_chain_codes = create_chain_code_encoding(samples = synthX_position_grid, deg = explanation_configs.discretization.chain_code_deg)
         top_diverse_paths_chain_codes = create_chain_code_encoding(samples = top_diverse_paths,
-                                                                   deg = DEG)
+                                                                   deg = explanation_configs.discretization.chain_code_deg)
         
         # 5. Cluster each individual sample
         groups, distances = sample_grouping(base_paths = top_diverse_paths,
                                    base_chain_codes = top_diverse_paths_chain_codes,
                                    sample_paths = synthX_position_grid,
                                    sample_chain_codes = synthX_chain_codes,
-                                   metric = 'euclidean',
-                                   w_path_dist = 0.5)
+                                   metric = explanation_configs.grouping.metric,
+                                   w_path_dist = explanation_configs.grouping.w_dist)
         corrected_groups = correct_groups(groups = groups,
                                           n_base_paths = top_diverse_paths.shape[0],
                                           distances = distances,
-                                          min_samples_per_group = MIN_SAMPLES_PER_GROUP)
+                                          min_samples_per_group = explanation_configs.grouping.min_samples_per_group)
 
         # 6. Correcting the groups
         # NOTE: the corrected groups DO NOT RETURN THE SAME NUMBER OF GROUPS AS THE BASE PATHS. Since the groups might have merged, we will most likely end up with less groups than base paths, and we need to filter that information!!
@@ -280,8 +244,8 @@ if __name__ == '__main__':
             samples_in_group = combo_samples[final_corrected_groups == group]
             # Instantiate a new spline segment and create the "characteristical" path
             spline_seg = SplineSegment(samples_in_group)
-            spline_seg.define_split_points(**LIN_SEG_CONFIGS)
-            spline_seg.create_splines(**SPLINE_CONFIGS)
+            spline_seg.define_split_points(**spline_configs.lin_seg_configs)
+            spline_seg.create_splines(**spline_configs.spline_configs)
             group_splines.append(spline_seg)
             # Compute also std
             group_splines_std[group] = np.std(samples_in_group, axis = 0)
@@ -330,8 +294,8 @@ if __name__ == '__main__':
     original_boundary_samples_idx, original_remaining_samples_idx, original_ds_info = identify_boundary_samples(
                                                                                 encoded_X = train_encodedX, 
                                                                                 labels = trainY, 
-                                                                                knn_kwargs = KNN_KWARGS, 
-                                                                                min_proportion = 0.15
+                                                                                min_proportion = float(grouping_configs.min_proportion),
+                                                                                knn_kwargs = grouping_configs.knn_hyperparams
                                                                                 )
     
     for class_combo, info in original_ds_info.items():
@@ -350,15 +314,15 @@ if __name__ == '__main__':
         base_y_bins = overall_info[class_combo].base_info.y_bins
         real_samples_position_grid = assign_to_grid(samples = combo_real_samples,
                                                    y_bins = base_y_bins)
-        real_samples_chain_codes = create_chain_code_encoding(samples = real_samples_position_grid, deg = DEG)
+        real_samples_chain_codes = create_chain_code_encoding(samples = real_samples_position_grid, deg = explanation_configs.discretization.chain_code_deg)
 
         # 4. Assign each real sample to the closest group, following the same distance metric as before
         groups, distances = sample_grouping(base_paths = base_combo_paths,
                                    base_chain_codes = base_combo_chain_codes,
                                    sample_paths = real_samples_position_grid,
                                    sample_chain_codes = real_samples_chain_codes,
-                                   metric = 'euclidean',
-                                   w_path_dist = 0.5)
+                                   metric = explanation_configs.grouping.metric,
+                                   w_path_dist = explanation_configs.grouping.w_dist)
         # NOTE: Here, we will not correct the groups!!
 
         # 5. Storing also this real information in the overall info object

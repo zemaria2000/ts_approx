@@ -14,7 +14,7 @@ from collections import Counter
 
 class ESSSampler:
 
-    def __init__(self, X, y, bb_model, dr_model_name: str = 'ae'):
+    def __init__(self, X, y, bb_model, dr_model_name: str = 'ae', seed: int = 42):
         """
             Args:
                 - X (np.ndarray): original feature data
@@ -29,6 +29,7 @@ class ESSSampler:
         if dr_model_name.lower() not in ['ae', 'vae', 'gru_ae', 'sparse_ae']:
             raise ValueError("Invalid DR model. Options are ['ae', 'vae', 'gru_ae', 'sparse_ae']")
         self.dr_model_name = dr_model_name
+        self.seed = seed
 
     def _build_dr_method(self, dr_kwargs: dict):
         """
@@ -38,13 +39,13 @@ class ESSSampler:
                 - dr_kwargs (dict): dictionary of keyword arguments to be passed to the DR model builder function
         """
         if self.dr_model_name.lower() == 'ae':
-            return build_ae(input_shape = (self.X.shape[1], ), **dr_kwargs)
+            return build_ae(input_shape = (self.X.shape[1], ), seed = self.seed, **dr_kwargs)
         elif self.dr_model_name.lower() == 'vae':
-            return build_vae(input_shape = (self.X.shape[1], ), **dr_kwargs)
+            return build_vae(input_shape = (self.X.shape[1], ), seed = self.seed, **dr_kwargs)
         elif self.dr_model_name.lower() == 'gru_ae':
-            return build_gru_ae(input_dim = self.X.shape[1], **dr_kwargs)
+            return build_gru_ae(input_dim = self.X.shape[1], seed = self.seed, **dr_kwargs)
         elif self.dr_model_name.lower() == 'sparse_ae':
-            return build_sparse_ae(input_shape = (self.X.shape[1], ), **dr_kwargs)
+            return build_sparse_ae(input_shape = (self.X.shape[1], ), seed = self.seed, **dr_kwargs)
         else:
             raise ValueError("Invalid DR model. Options are ['ae', 'vae', 'gru_ae', 'sparse_ae']")
 
@@ -68,7 +69,10 @@ class ESSSampler:
             dr_kwargs = dict()
         if fit_kwargs is None:
             fit_kwargs = dict(epochs = 500, batch_size = 32, validation_split = 0.2, callbacks = [tf.keras.callbacks.EarlyStopping(monitor = 'val_loss', patience = 20, mode = 'min', restore_best_weights = True)])
-        
+        else:
+            callbacks_kwargs = fit_kwargs.callbacks.early_stopping
+            fit_kwargs.callbacks = [tf.keras.callbacks.EarlyStopping(monitor = callbacks_kwargs.monitor, patience = callbacks_kwargs.patience, mode = callbacks_kwargs.mode, restore_best_weights = callbacks_kwargs.restore_best_weights)]
+
         # Choose the model to be built
         dr_model, self.encoder, self.decoder = self._build_dr_method(dr_kwargs)
 
