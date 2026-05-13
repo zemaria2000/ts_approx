@@ -1,0 +1,78 @@
+folders:
+  figures: 'path/to/figures'
+  results: 'path/to/results'
+  data: "path/to/data"
+  notebooks: 'path/to/notebooks'
+  results: 'path/to/results'
+  logs: 'path/to/logs'
+  optimisations: 'path/to/optimisations'
+
+## GENERAL CONFIGS
+# General configs for the project, used throghout the different modules
+general_configs:
+  seed: 42
+  eps: 1e-6
+
+## BLACK-BOX MODEL CONFIGS
+# If we want to add any blabk-box model hyperparameters, for instance
+
+
+## ENCODING-DECODING MODEL CONFIGS
+# Default configs for the encoding-decoding model, which can be overriden by the user when calling the specific functions
+encode_configs:
+  dr_model: 'ae'   # options: ['ae', 'sparse_ae', 'gru_ae', 'vae']
+  dr_hyperparams: 
+    hidden_layers: [128, 32]
+    latent_dim: 8
+    activation: 'leaky_relu'
+    dropout_rate: 0.0
+    lr: 0.0001
+    l1_reg: 0.0
+  fit_configs:
+    epochs: 1000
+    batch_size: 32
+    validation_split: 0.2
+    callbacks: 
+      early_stopping:
+        monitor: 'val_loss'
+        patience: 10
+        restore_best_weights: True
+
+
+## SAMPLE GROUPING CONFIGS
+# Default configs for sample grouping, which is done through a KNN algorithm. As such, it contains the hyperparams for the KNN method
+grouping_configs:
+  knn_hyperparams:
+    n_neighbors: 7
+    metric: 'euclidean'
+    weights: 'uniform'
+
+
+## PROTOTYPE-GENERATION MODULE CONFIGS
+# Default configs for the prototype-generation module, which focuses on processing the synthetic dataset, by (1) discretising the domain, (2) identifying and selecting the most diverse and probable paths, and(3) associating the synthetic labels to the closest probable path
+explanation_configs:
+  discretization:
+    y_grid: 10                  # Number of bins for the y-axis position discretization
+    chain_code_deg: 15          # Number of degrees for the chain code discretization (e.g., 15 means that the angles are discretized into 15-degree bins)
+  path_selection:
+    n_viterbi_paths: 50         # Number of paths to select from the Viterbi algorithm
+    prob_threshold: 0.0001      # Probability threshold for selecting paths (e.g., 0.0001 means that only paths with a probability greater than 0.0001 will be selected)
+    w_dist: 0.5                 # Weight for the distance in the path selection (between 0 and 1, where 0 means that only probability is considered and 1 means that only distance is considered)
+  grouping:
+    metric: 'euclidean'         # Distance metric for grouping the synthetic samples with the original samples (available options: ['euclidean', 'manhattan', 'hamming'])
+    w_dist: 0.5                 # Weight for the distance in the grouping of synthetic samples with original samples (between 0 and 1, where 0 means that only chain-code directions are considered and 1 means that only distance is considered)
+
+
+## SPLINE-GENERATION MODULE CONFIGS
+# Configs for the spline-generation module, which focuses on fitting a spline to the selected grouped paths and get a representative path for each group. It has two types of configs: (1) the hyperparams for defining the spline division points (lin_seg_configs), and (2) the hyperparams for the spline fitting process (spline_configs)
+spline_configs:
+  lin_seg_configs:
+    max_depth: 8                # it uses a tree-based separation, so this is the max depth of the tree
+    min_segment_len: 4          # minimum length of a segment (in number of points)
+    criterium: 'rdp'            # criterium used for the separation of the segments (only available for now)
+    min_diff: 0.001             # minimum difference between the original path and the linear segmented path
+  spline_configs:
+    max_degree: 4               # maximum degree of the polynomial
+    perf_criterium: 'mse'       # criterium used for evaluating the performance of the spline fitting (available options: ['mae', 'mse', 'rmse'])
+    comp_criterium: 'ln'        # criterium to penalise the complexity of the spline (available options: ['lin', 'lin_norm', 'quad', 'quad_norm', 'ln', 'exp'])
+    comp_penalty_term: 0.05     # magnitude of the complexity penalty term

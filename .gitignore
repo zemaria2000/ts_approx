@@ -225,3 +225,4 @@ others/**
 !others/.gitkeep
 optimisations/**
 !optimisations/.gitkeep
+/configs.yaml
