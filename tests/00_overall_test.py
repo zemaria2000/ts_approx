@@ -181,6 +181,11 @@ if __name__ == '__main__':
     overall_info = Munch()
 
     for class_combo, info in synth_ds_info.items():
+        
+        if len(class_combo) > 2:
+            print(f"Class combo {class_combo} has more than 2 classes, skipping for now...")
+            continue
+
         class_combo = tuple(int(x) for x in class_combo)
         overall_info[class_combo] = Munch()
 
@@ -299,6 +304,10 @@ if __name__ == '__main__':
                                                                                 )
     
     for class_combo, info in original_ds_info.items():
+
+        if len(class_combo) > 2:
+            print(f"Class combo {class_combo} has more than 2 classes, skipping for now...")
+            continue
 
         class_combo = tuple(int(x) for x in class_combo)
 
