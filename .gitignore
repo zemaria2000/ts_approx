@@ -226,3 +226,5 @@ others/**
 optimisations/**
 !optimisations/.gitkeep
 /configs.yaml
+results/**
+!results/.gitkeep
