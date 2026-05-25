@@ -11,6 +11,7 @@ from ess.utils import calculate_grid_coverage
 from ess.ess import ess, esa
 from sklearn.neighbors import KNeighborsClassifier as KNN
 from collections import Counter
+from ts_approx.utils import load_configs
 
 class ESSSampler:
 
@@ -23,6 +24,7 @@ class ESSSampler:
                 - dr_model_name (str): dimensionality reduction model to be fitted. Options are ['ae', 'vae', 'gru_ae', 'sparse_ae]
         """
 
+        self.configs = load_configs()
         self.X = X
         self.y = y
         self.bb_model = bb_model
@@ -68,10 +70,15 @@ class ESSSampler:
         if dr_kwargs is None:
             dr_kwargs = dict()
         if fit_kwargs is None:
-            fit_kwargs = dict(epochs = 500, batch_size = 32, validation_split = 0.2, callbacks = [tf.keras.callbacks.EarlyStopping(monitor = 'val_loss', patience = 20, mode = 'min', restore_best_weights = True)])
+            fit_kwargs = dict(epochs = int(self.configs.encode_configs.fit_configs.epochs), 
+                              batch_size = int(self.configs.encode_configs.fit_configs.batch_size), 
+                              validation_split = float(self.configs.encode_configs.fit_configs.validation_split), 
+                              callbacks = [tf.keras.callbacks.EarlyStopping(monitor = self.configs.encode_configs.fit_configs.callbacks.early_stopping.monitor, 
+                                                                            patience = int(self.configs.encode_configs.fit_configs.callbacks.early_stopping.patience), 
+                                                                            mode = self.configs.encode_configs.fit_configs.callbacks.early_stopping.mode, 
+                                                                            restore_best_weights = self.configs.encode_configs.fit_configs.callbacks.early_stopping.restore_best_weights)])
         else:
-            callbacks_kwargs = fit_kwargs.callbacks.early_stopping
-            fit_kwargs.callbacks = [tf.keras.callbacks.EarlyStopping(monitor = callbacks_kwargs.monitor, patience = callbacks_kwargs.patience, mode = callbacks_kwargs.mode, restore_best_weights = callbacks_kwargs.restore_best_weights)]
+            pass
 
         # Choose the model to be built
         dr_model, self.encoder, self.decoder = self._build_dr_method(dr_kwargs)
