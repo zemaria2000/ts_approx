@@ -257,8 +257,10 @@ if __name__ == '__main__':
 
     configs = load_configs()
 
-    ds_name = 'ItalyPowerDemand'
+    with open('datasets.yaml', 'r') as f:
+        ds_list = yaml.safe_load(f)
 
-    optimiser = OptimiseModel(dataset_name = ds_name)
-    optimiser.run_optimisation(n_trials = configs.ae_opt_configs.n_trials if hasattr(configs.ae_opt_configs, 'n_trials') else 200)
-    optimiser.store_opt_results(opt_name = ds_name, store_params = True)
+    for ds_name in ds_list['datasets_to_use']:
+        optimiser = OptimiseModel(dataset_name = ds_name)
+        optimiser.run_optimisation(n_trials = configs.ae_opt_configs.n_trials if hasattr(configs.ae_opt_configs, 'n_trials') else 200)
+        optimiser.store_opt_results(opt_name = ds_name, store_params = True)
