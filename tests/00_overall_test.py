@@ -81,6 +81,13 @@ if __name__ == '__main__':
                             seed = int(general_configs.seed))
     
     # Fit the DR model
+    fit_kwargs = dict(epochs = int(encode_configs.fit_configs.epochs),
+                      batch_size = int(encode_configs.fit_configs.batch_size),
+                      validation_split = float(encode_configs.fit_configs.validation_split),
+                      callbacks = [callbacks.EarlyStopping(monitor = encode_configs.fit_configs.callbacks.early_stopping.monitor,
+                                                                    patience = int(encode_configs.fit_configs.callbacks.early_stopping.patience),
+                                                                    mode = encode_configs.fit_configs.callbacks.early_stopping.mode,
+                                                                    restore_best_weights = encode_configs.fit_configs.callbacks.early_stopping.restore_best_weights)])
     dr_model, encoder, decoder, history = ess_sampler.fit_dr_approach(dr_kwargs = encode_configs.dr_hyperparams, fit_kwargs = encode_configs.fit_configs)
     print(f'\nDR model has been successfully fitted to the data. Final train loss: {history.history["loss"][-1]:.4f}, final val loss: {history.history["val_loss"][-1]:.4f}')
     print()
