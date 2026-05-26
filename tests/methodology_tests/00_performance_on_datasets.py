@@ -24,7 +24,7 @@ def z_normalize_per_series(X, eps=1e-8):
 
 # Configs
 configs = load_configs()
-results_path = os.path.join(configs.folders.results, '00_methodology_tests', 'baseline_performance')
+results_path = os.path.join(configs.folders.results, 'methodology_tests', 'baseline_performance')
 os.makedirs(results_path, exist_ok = True)
 
 # base model
