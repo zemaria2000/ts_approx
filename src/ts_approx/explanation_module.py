@@ -388,7 +388,8 @@ def top_k_viterbi_paths(initial_probs: np.ndarray,
 def select_n_diverse_paths(paths: np.ndarray,
                            probs: np.ndarray,
                            w_dist: float = 0.5,
-                           N: int = None):
+                           N: int = None,
+                           r_threshold: float = 0.1):
     """
         After defining the best paths, this function should be used to select the N most diverse ones based on a mix of a distance metric with their probabilities, both normalised!
         Args:
@@ -396,6 +397,7 @@ def select_n_diverse_paths(paths: np.ndarray,
             - probs (np.ndarray): array with the probabilities of each path, of shape (n_paths, )
             - w_dist (float): weight to be applied to the distance metric in the final score for selecting the paths. The final score will be a mix of the distance to the already selected paths and the probability of the path, both normalised. A higher w_dist will give more importance to the distance metric, while a lower w_dist will give more importance to the probabilities.
             - N (int): Number of diverse paths to select
+            - r_threshold (float): Threshold for the knee defining radius
     """
     dists = _compute_crowding_distance(paths)
     # normalised distances + probs
@@ -413,8 +415,34 @@ def select_n_diverse_paths(paths: np.ndarray,
     x = np.arange(len(ordered_scores))
     ranks = x.reshape(-1, 1)
     ranks = np.hstack((ranks, ordered_scores.reshape(-1, 1)))
-    knee_points = kneedle.knees(points = ranks, sensitivity = 1)
-    selected_paths = paths[ordered_indices][:knee_points[0]+1]
+    knees = kneedle.knees(points = ranks, t = 0.01)
+    knee = knees[0] if len(knees) > 0 else 0
+    # # NOTE: different approach
+    # diff = []
+    # for idx in range(len(ranks) - 1):
+    #     if idx == 0 or idx == 200:
+    #         continue
+    #     diff.append((ranks[idx-1, 1] - ranks[idx, 1]) - (ranks[idx, 1] - ranks[idx+1, 1]))
+    # a = np.argsort(diff)[::-1]
+    # knee = a[0] + 1
+    # selected_paths = paths[ordered_indices][:knee+1]
+
+    # # I only want to select points where the concativity is clockwise, meaning that we only have points where we have a significant decrease before a smaller decrease, and not the opposite
+    # valid_idxs = [i for i, conc in enumerate(concs) if conc.value == 'counter-clockwise']
+    # knees, concs = knees[valid_idxs], concs[valid_idxs]
+
+    # # Radius verification
+    # valid_knees = []
+    # for knee_idx in knees:
+    #     radius = _get_circum_radius(ranks, knee_idx)
+    #     if radius < r_threshold:
+    #         valid_knees.append(knee_idx)
+    
+    # knees = kneedle.knees(points = ranks, sensitivity = 1, t = 0.05)
+    # selected_paths = paths[ordered_indices][:valid_knees[0]+1] if len(valid_knees) > 0 else paths[ordered_indices][:knees[0]+1]
+    
+    selected_paths = paths[ordered_indices][:knee+1]
+
     return selected_paths
 
 def sample_grouping(base_paths: np.ndarray,
@@ -510,3 +538,50 @@ def correct_groups(groups: np.ndarray,
         removed_mask[min_group_idx] = True
 
     return groups
+
+
+
+
+### Auxiliary methods to choose the best knee point!!!
+
+def _get_circum_radius(points, current_idx, eps = 1e-12):
+    """
+        Auxiliary method that allows us to compute the circumradius of a triangle formed by three points, which is used in the multi-knee detection algorithm to find the knee points. The circumradius is a measure of how "curved" the triangle is, and it is used to determine if a point is a knee point based on its curvature. The lower the radius, the more likely it is that the point is a knee point.
+        Args:   
+            - points (np.ndarray): array of shape (n_points, 2) with the points of the curve, where the first column is the x values and the second column is the y values
+            - current_idx (int): index of the current point for which we want to compute the circumradius
+    """
+
+    prev_point = points[current_idx - 1]
+    current_point = points[current_idx]
+    next_point = points[current_idx + 1]
+
+    # Compute the lengths of the sides of the triangle formed by the three points
+    a = np.linalg.norm(current_point - prev_point)
+    b = np.linalg.norm(next_point - current_point)
+    c = np.linalg.norm(next_point - prev_point)
+
+    # Compute the area of the triangle
+    cross = np.cross(current_point - prev_point, next_point - prev_point)
+    area = 0.5 * np.abs(cross)
+
+    if area < eps:
+        return np.inf
+    
+    radius = (a*b*c)/(4*area)
+
+    return radius
+
+
+def knee_radius(points, knee_idx):
+    """
+        Computes local circumradius around a candidate knee.
+    """
+
+    if knee_idx <= 0 or knee_idx >= len(points) - 1:
+        return np.inf
+
+    return _get_circum_radius(
+        points,
+        knee_idx
+    )

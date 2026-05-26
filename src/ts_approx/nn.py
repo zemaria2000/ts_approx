@@ -16,42 +16,82 @@ import tensorflow as tf
 ############ AUTOENCODER ############
 #####################################
 
-def build_ae(input_shape,
-            hidden_layers: list = [64, 32],
-            latent_dim: int = 8,
-            activation: str = 'relu',
-            dropout_rate: float = 0.0,
-            l1_reg: float = 0.0,
-            l2_reg: float = 0.001,
-            lr: float = 0.001,
-            seed: int = 42
-            ):
-    
+def build_ae(
+        input_shape,
+        hidden_layers: list = [64, 32],
+        latent_dim: int = 8,
+        activation: str = 'relu',
+        dropout_rate: float = 0.0,
+        l1_reg: float = 0.0,
+        l2_reg: float = 0.001,
+        lr: float = 0.001,
+        seed: int = 42,
+):
+    """
+    Build a fully connected autoencoder.
+
+    Parameters
+    ----------
+    input_shape : tuple
+        Shape of one input sample, e.g. (n_features,).
+    hidden_layers : list
+        Encoder hidden layer sizes. Decoder uses the reverse.
+    latent_dim : int
+        Size of the latent representation.
+    activation : str
+        Activation function for hidden Dense layers.
+    dropout_rate : float
+        Dropout rate applied after encoder hidden layers.
+    l1_reg : float
+        L1 kernel regularization strength.
+    l2_reg : float
+        L2 kernel regularization strength.
+    lr : float
+        Adam learning rate.
+    seed : int
+        Random seed.
+
+    Returns
+    -------
+    autoencoder, encoder, decoder
+    """
+
     keras.utils.set_random_seed(seed)
-    init = initializers.HeNormal(seed = seed)
-    
-    inputs = layers.Input(shape = input_shape)
+
+    # Regularizer
+    kernel_reg = None
+    if l1_reg > 0 or l2_reg > 0:
+        kernel_reg = regularizers.L1L2(l1 = l1_reg, l2 = l2_reg)
+
+    # Encoder
+    inputs = layers.Input(shape=input_shape, name='encoder_input')
     x = inputs
-
-    # Encoder hidden layers
     for i, units in enumerate(hidden_layers):
-        x = layers.Dense(units, activation = activation, kernel_initializer = init, kernel_regularizer = regularizers.l2(l2_reg) if l2_reg > 0 else None, name = f'encoder_dense_{i}')(x)
+        x = layers.Dense(units, activation=activation, kernel_initializer=initializers.HeNormal(), kernel_regularizer = kernel_reg, name=f'encoder_dense_{i}')(x)
         if dropout_rate > 0:
-            x = layers.Dropout(dropout_rate, name = f'encoder_dropout_{i}')(x)
-    # Latent space
-    latent_space = layers.Dense(latent_dim, activation = 'linear', name = 'latent_space')(x)
-    # Decoder hidden layers
+            x = layers.Dropout(dropout_rate, name=f'encoder_dropout_{i}')(x)
+
+    latent_space = layers.Dense(latent_dim, activation='linear', kernel_initializer=initializers.HeNormal(), name='latent_space')(x)
+    encoder = models.Model(inputs=inputs, outputs=latent_space, name='encoder')
+
+    # Decoder
+    decoder_input = layers.Input(shape=(latent_dim,), name='decoder_input')
+    x = decoder_input
     for i, units in enumerate(reversed(hidden_layers)):
-        x = layers.Dense(units, activation = activation, kernel_initializer = init, kernel_regularizer = regularizers.l2(l2_reg) if l2_reg > 0 else None, name = f'decoder_dense_{i}')(latent_space if i == 0 else x)
-    # Output
-    output = layers.Dense(input_shape[0], activation = 'linear', name = 'output')(x)
+        x = layers.Dense(units, activation=activation, kernel_initializer=initializers.HeNormal(), kernel_regularizer=kernel_reg, name=f'decoder_dense_{i}')(x)
+    decoder_output = layers.Dense(input_shape[0], activation='linear', kernel_initializer=initializers.HeNormal(), name='decoder_output')(x)
+    decoder = models.Model(inputs=decoder_input, outputs=decoder_output, name='decoder')
 
-    # Models
-    encoder = models.Model(inputs = inputs, outputs = latent_space)
-    decoder = models.Model(inputs = latent_space, outputs = output)
-    autoencoder = models.Model(inputs = inputs, outputs = output)
+    # Autoencoder
+    encoded = encoder(inputs)
+    reconstructed = decoder(encoded)
+    autoencoder = models.Model(inputs = inputs, outputs = reconstructed, name='autoencoder'
+    )
 
-    autoencoder.compile(optimizer = optimizers.Adam(learning_rate = lr), loss = losses.MeanSquaredError())
+    autoencoder.compile(
+        optimizer = optimizers.Adam(learning_rate=lr),
+        loss = losses.MeanSquaredError()
+    )
 
     autoencoder.summary()
 
@@ -63,42 +103,60 @@ def build_ae(input_shape,
 #####################################
 
 # This function should build either a normal or a sparse autoencoder
-def build_sparse_ae(input_shape,
-            hidden_layers: list = [64, 32],
-            latent_dim: int = 8,
-            activation: str = 'relu',
-            l1_reg: float = 0.0001,
-            l2_reg: float = 0.001,
-            dropout_rate: float = 0,
-            lr: float = 0.001,
-            seed: int = 42
-            ):
+def build_sparse_ae(
+        input_shape,
+        hidden_layers: list = [64, 32],
+        latent_dim: int = 8,
+        activation: str = 'relu',
+        l1_reg: float = 0.0001,
+        l2_reg: float = 0.001,
+        dropout_rate: float = 0.0,
+        lr: float = 0.001,
+        seed: int = 42,
+):
+    """
+    Build a fully connected sparse autoencoder.
+
+    Sparsity is encouraged by applying L1 activity regularization
+    to the latent representation.
+    """
 
     keras.utils.set_random_seed(seed)
-    init = initializers.HeNormal(seed = seed)
-    
-    inputs = layers.Input(shape = input_shape)
+
+    # Kernel regularizer for Dense weights
+    kernel_reg = None
+    if l2_reg > 0:
+        kernel_reg = regularizers.l2(l2_reg)
+
+    # Activity regularizer for sparse latent activations
+    activity_reg = None
+    if l1_reg > 0:
+        activity_reg = regularizers.l1(l1_reg)
+
+    # Encoder
+    inputs = layers.Input(shape=input_shape, name='encoder_input')
     x = inputs
-
-    # Encoder hidden layers
     for i, units in enumerate(hidden_layers):
-        x = layers.Dense(units, activation = activation, kernel_initializer = init, kernel_regularizer = regularizers.l2(l2_reg) if l2_reg > 0 else None, name = f'encoder_dense_{i}')(x)
+        x = layers.Dense(units, activation=activation, kernel_initializer=initializers.HeNormal(), kernel_regularizer=kernel_reg, name=f'encoder_dense_{i}')(x)
         if dropout_rate > 0:
-            x = layers.Dropout(dropout_rate, name = f'encoder_dropout_{i}')(x)
-    # Latent space
-    latent_space = layers.Dense(latent_dim, activation = 'linear', kernel_initializer = init, activity_regularizer = regularizers.l1(l1_reg) if l1_reg > 0 else None, name = 'latent_space')(x)
-    # Decoder hidden layers
+            x = layers.Dropout(dropout_rate, name=f'encoder_dropout_{i}')(x)
+    latent_space = layers.Dense(latent_dim, activation='linear', kernel_initializer=initializers.HeNormal(), activity_regularizer=activity_reg, name='latent_space')(x)
+    encoder = models.Model(inputs=inputs, outputs=latent_space, name='encoder')
+
+    # Decoder
+    decoder_input = layers.Input(shape=(latent_dim,), name='decoder_input')
+    x = decoder_input
     for i, units in enumerate(reversed(hidden_layers)):
-        x = layers.Dense(units, activation = activation, kernel_initializer = init, kernel_regularizer = regularizers.l2(l2_reg) if l2_reg > 0 else None, name = f'decoder_dense_{i}')(latent_space if i == 0 else x)
-    # Output
-    output = layers.Dense(input_shape[0], activation = 'linear', name = 'output')(x)
+        x = layers.Dense(units, activation=activation, kernel_initializer=initializers.HeNormal(), kernel_regularizer=kernel_reg, name=f'decoder_dense_{i}')(x)
+    decoder_output = layers.Dense(input_shape[0], activation='linear', kernel_initializer=initializers.HeNormal(), name='decoder_output')(x)
+    decoder = models.Model(inputs=decoder_input, outputs=decoder_output, name='decoder')
 
-    # Models
-    encoder = models.Model(inputs = inputs, outputs = latent_space)
-    decoder = models.Model(inputs = latent_space, outputs = output)
-    autoencoder = models.Model(inputs = inputs, outputs = output)
+    # Autoencoder
+    encoded = encoder(inputs)
+    reconstructed = decoder(encoded)
+    autoencoder = models.Model(inputs=inputs, outputs=reconstructed, name='sparse_autoencoder')
 
-    autoencoder.compile(optimizer = optimizers.Adam(learning_rate = lr), loss = losses.MeanSquaredError())
+    autoencoder.compile(optimizer=optimizers.Adam(learning_rate=lr), loss=losses.MeanSquaredError())
 
     autoencoder.summary()
 
@@ -112,52 +170,151 @@ def build_sparse_ae(input_shape,
 #########################################
 
 def build_gru_ae(
-            input_dim,
-            gru_units: int = 16,
-            hidden_layers: list = [32, 16],
-            latent_dim: int = 4,
-            activation: str = 'relu',
-            dropout_rate: float = 0,
-            l1_reg: float = 0.0,
-            l2_reg: float = 0.001,
-            lr: float = 0.001,
-            seed: int = 42,
+        input_dim,
+        gru_units: int = 16,
+        hidden_layers: list = [32, 16],
+        latent_dim: int = 4,
+        activation: str = 'relu',
+        dropout_rate: float = 0.0,
+        l1_reg: float = 0.0,
+        l2_reg: float = 0.001,
+        lr: float = 0.001,
+        seed: int = 42,
+        reconstruct_sequence: bool = True,
+        show_summary: bool = True
 ):
-    
+    """
+    Build a GRU-based autoencoder.
+    Input shape is expected to be:
+        (batch_size, input_dim, 1)
+    If reconstruct_sequence=True, output shape is:
+        (batch_size, input_dim, 1)
+    If reconstruct_sequence=False, output shape is:
+        (batch_size, input_dim)
+    Use reconstruct_sequence=True if you train with:
+        autoencoder.fit(X_gru, X_gru)
+    Use reconstruct_sequence=False if you train with:
+        autoencoder.fit(X_gru, X_flat)
+    """
+
     keras.utils.set_random_seed(seed)
-    init = initializers.HeNormal(seed = seed)
-    
-    inputs = layers.Input(shape = (input_dim, 1)) # NOTE: input shape for GRU should be (timesteps, features)
+
+    # Kernel regularizer
+    kernel_reg = None
+    if l1_reg > 0 or l2_reg > 0:
+        kernel_reg = regularizers.L1L2(l1=l1_reg, l2=l2_reg)
+
+    # -------------------------
+    # Encoder
+    # -------------------------
+    inputs = layers.Input(shape=(input_dim, 1), name='encoder_input')
     x = inputs
 
-    # GRU layers
-    x = layers.GRU(gru_units, activation = activation, kernel_initializer = init, kernel_regularizer = regularizers.l2(l2_reg) if l2_reg > 0 else None, return_sequences = True, name = 'gru_layer')(x)
-    x = layers.GRU(gru_units, activation = activation, kernel_initializer = init, kernel_regularizer = regularizers.l2(l2_reg) if l2_reg > 0 else None, return_sequences = False, name = 'gru_layer_2')(x)
+    x = layers.GRU(
+        gru_units,
+        activation=activation,
+        kernel_initializer=initializers.HeNormal(),
+        kernel_regularizer=kernel_reg,
+        return_sequences=True,
+        name='encoder_gru_0'
+    )(x)
 
-    # Encoder hidden layers
+    x = layers.GRU(
+        gru_units,
+        activation=activation,
+        kernel_initializer=initializers.HeNormal(),
+        kernel_regularizer=kernel_reg,
+        return_sequences=False,
+        name='encoder_gru_1'
+    )(x)
+
     for i, units in enumerate(hidden_layers):
-        x = layers.Dense(units, activation = activation, kernel_initializer = init, kernel_regularizer = regularizers.l2(l2_reg) if l2_reg > 0 else None, name = f'encoder_dense_{i}')(x)
+        x = layers.Dense(
+            units,
+            activation=activation,
+            kernel_initializer=initializers.HeNormal(),
+            kernel_regularizer=kernel_reg,
+            name=f'encoder_dense_{i}'
+        )(x)
+
         if dropout_rate > 0:
-            x = layers.Dropout(dropout_rate, name = f'encoder_dropout_{i}')(x)
-    # Latent space
-    latent_space = layers.Dense(latent_dim, activation = 'linear', name = 'latent_space')(x)
-    # Decoder hidden layers
+            x = layers.Dropout(
+                dropout_rate,
+                name=f'encoder_dropout_{i}'
+            )(x)
+
+    latent_space = layers.Dense(
+        latent_dim,
+        activation='linear',
+        kernel_initializer=initializers.HeNormal(),
+        name='latent_space'
+    )(x)
+
+    encoder = models.Model(
+        inputs=inputs,
+        outputs=latent_space,
+        name='gru_encoder'
+    )
+
+    # -------------------------
+    # Decoder
+    # -------------------------
+    decoder_input = layers.Input(shape=(latent_dim,), name='decoder_input')
+    x = decoder_input
+
     for i, units in enumerate(reversed(hidden_layers)):
-        x = layers.Dense(units, activation = activation, kernel_initializer = init, kernel_regularizer = regularizers.l2(l2_reg) if l2_reg > 0 else None, name = f'decoder_dense_{i}')(latent_space if i == 0 else x)
-    # Output
-    output = layers.Dense(input_dim, activation = 'linear', name = 'output')(x)
+        x = layers.Dense(
+            units,
+            activation=activation,
+            kernel_initializer=initializers.HeNormal(),
+            kernel_regularizer=kernel_reg,
+            name=f'decoder_dense_{i}'
+        )(x)
 
-    # Models
-    encoder = models.Model(inputs = inputs, outputs = latent_space)
-    decoder = models.Model(inputs = latent_space, outputs = output)
-    autoencoder = models.Model(inputs = inputs, outputs = output)
+    x = layers.Dense(
+        input_dim,
+        activation='linear',
+        kernel_initializer=initializers.HeNormal(),
+        name='decoder_dense_output'
+    )(x)
 
-    autoencoder.compile(optimizer = optimizers.Adam(learning_rate = lr), loss = losses.Huber())
+    if reconstruct_sequence:
+        decoder_output = layers.Reshape(
+            (input_dim, 1),
+            name='decoder_output'
+        )(x)
+    else:
+        decoder_output = x
 
-    autoencoder.summary()
+    decoder = models.Model(
+        inputs=decoder_input,
+        outputs=decoder_output,
+        name='gru_decoder'
+    )
+
+    # -------------------------
+    # Autoencoder
+    # -------------------------
+    encoded = encoder(inputs)
+    reconstructed = decoder(encoded)
+
+    autoencoder = models.Model(
+        inputs=inputs,
+        outputs=reconstructed,
+        name='gru_autoencoder'
+    )
+
+    autoencoder.compile(
+        optimizer=optimizers.Adam(learning_rate=lr),
+        loss=losses.Huber()
+    )
+
+    if show_summary:
+        autoencoder.summary()
+        encoder.summary()
+        decoder.summary()
 
     return autoencoder, encoder, decoder
-
 
 ########################################
 ############ VARIATIONAL AE ############

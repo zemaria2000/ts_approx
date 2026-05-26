@@ -72,13 +72,14 @@ class ESSSampler:
         if fit_kwargs is None:
             fit_kwargs = dict(epochs = int(self.configs.encode_configs.fit_configs.epochs), 
                               batch_size = int(self.configs.encode_configs.fit_configs.batch_size), 
-                              validation_split = float(self.configs.encode_configs.fit_configs.validation_split), 
-                              callbacks = [tf.keras.callbacks.EarlyStopping(monitor = self.configs.encode_configs.fit_configs.callbacks.early_stopping.monitor, 
-                                                                            patience = int(self.configs.encode_configs.fit_configs.callbacks.early_stopping.patience), 
-                                                                            mode = self.configs.encode_configs.fit_configs.callbacks.early_stopping.mode, 
-                                                                            restore_best_weights = self.configs.encode_configs.fit_configs.callbacks.early_stopping.restore_best_weights)])
+                              validation_split = float(self.configs.encode_configs.fit_configs.validation_split))
         else:
             pass
+        # Always a callback default!!!
+        fit_kwargs['callbacks'] = [tf.keras.callbacks.EarlyStopping(monitor = self.configs.encode_configs.fit_configs.callbacks.early_stopping.monitor,
+                                                                    patience = int(self.configs.encode_configs.fit_configs.callbacks.early_stopping.patience),
+                                                                    mode = self.configs.encode_configs.fit_configs.callbacks.early_stopping.mode,
+                                                                    restore_best_weights = self.configs.encode_configs.fit_configs.callbacks.early_stopping.restore_best_weights)]
 
         # Choose the model to be built
         dr_model, self.encoder, self.decoder = self._build_dr_method(dr_kwargs)
