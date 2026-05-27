@@ -9,7 +9,7 @@ import tqdm
 from typing import Optional, Tuple, Union
 from scipy.spatial.distance import hamming, euclidean, minkowski
 from kneeliverse.dfdt import knee, multi_knee
-from kneeliverse import kneedle
+from kneeliverse import kneedle, dfdt, lmethod, menger
 
 def _compute_distance(path1, 
                       path2, 
@@ -415,8 +415,13 @@ def select_n_diverse_paths(paths: np.ndarray,
     x = np.arange(len(ordered_scores))
     ranks = x.reshape(-1, 1)
     ranks = np.hstack((ranks, ordered_scores.reshape(-1, 1)))
-    knees = kneedle.knees(points = ranks, t = 0.01)
-    knee = knees[0] if len(knees) > 0 else 0
+    try:
+        knee = lmethod.knee(points = ranks)
+        if knee is None:
+            knee = 2
+    except:
+        knee = 2
+
     # # NOTE: different approach
     # diff = []
     # for idx in range(len(ranks) - 1):
