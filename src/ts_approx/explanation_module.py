@@ -450,7 +450,8 @@ def sample_grouping(base_paths: np.ndarray,
                     sample_paths: np.ndarray,
                     sample_chain_codes: np.ndarray,
                     metric: str = 'euclidean',
-                    w_path_dist: float = 0.5):
+                    w_path_dist: float = 0.5,
+                    return_distances: bool = False):
     """
         Dedicated to grouping the samples based on their closest base path.
         Args:
@@ -460,6 +461,7 @@ def sample_grouping(base_paths: np.ndarray,
             - sample_chain_codes (np.ndarray): array with the chain code encodings of the sample paths, of shape (n_samples, n_timesteps - 1)
             - metric (str): distance metric to use for the distance between the paths. Can be 'euclidean', 'manhattan', 'hamming'
             - w_path_dist (float): weight to be applied to the distance between the paths in the final distance metric for grouping the samples. The final distance will be a mix of the distance between the paths and the distance between their chain code encodings, both normalised. A higher w_path_dist will give more importance to the distance between the paths, while a lower w_path_dist will give more importance to the distance between their chain code encodings.
+            - return_distances (bool): whether to return the computed distances along with the assigned groups. Is mainly used in optimisation
     """
     if len(sample_paths) != len(sample_chain_codes):
         raise ValueError("sample_paths and sample_chain_codes must have the same number of samples.")
@@ -482,6 +484,9 @@ def sample_grouping(base_paths: np.ndarray,
     # Assign each sample to the closest base path group
     assigned_groups = np.argmin(final_dists, axis = 1)
 
+    if return_distances:
+        return assigned_groups, final_dists, dists, chain_dists
+    
     return assigned_groups, final_dists
 
 def correct_groups(groups: np.ndarray,
