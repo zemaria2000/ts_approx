@@ -62,7 +62,40 @@ def make_serializable(obj):
         return bool(obj)
     else:
         return obj
+
+
+def load_df(ds_name: str, data_path: str):
+    """
+        Function that loads the dataset from the path and returns the data and labels as the dataframe
+    """
+
+    # Load dataset
+    train_df = pd.read_csv(os.path.join(data_path, ds_name, f'{ds_name}_TRAIN.tsv'), sep = '\t', header = None)
+    test_df = pd.read_csv(os.path.join(data_path, ds_name, f'{ds_name}_TEST.tsv'), sep = '\t', header = None)
+    data = np.concatenate((train_df.iloc[:, 1:].values, test_df.iloc[:, 1:].values), axis = 0)
+    labels = np.concatenate((train_df.iloc[:, 0].values, test_df.iloc[:, 0].values), axis = 0)   
+
+    return data, labels
+
+
+def load_processed_data(ds_name: str, processed_data_path: str):
+    """
+        Function to load the pre-processed data from the path and return the data and labels as the dataframe
+        Args:
+            - ds_name (str): name of the dataset to be loaded
+            - processed_data_path (str): path to the folder where the pre-processed datasets are stored
+    """
+
+    path = os.path.join(processed_data_path, ds_name.lower())
+    try:
+        data = np.load(os.path.join(path, f'{ds_name.lower()}_data.npz'), allow_pickle = True)
+    except Exception as e:
+        raise FileNotFoundError(f"Processed data for dataset {ds_name} not found in path {processed_data_path}. Error: {e}")
     
+    original_data, labels = data['data'], data['labels']
+    trainX, trainY = data['trainX'], data['trainY']
+    testX, testY = data['testX'], data['testY']
+    return original_data, labels, trainX, trainY, testX, testY
 
 ##########################################################################################################################
 
@@ -123,3 +156,46 @@ def identify_boundary_samples(
         dataset_info[class_combo]['indexes'] = indexes
 
     return boundary_samples_idx, remaining_samples_idx, dataset_info
+
+
+
+#########################################################################################
+
+# Load autoencoder optimised hyperparameters
+
+def load_ae_hyperparams(configs, ds_name: str):
+    """
+        Function that simply loads the hyperparameters for the optimised autoencoder
+    """
+    path = os.path.join(configs.folders.optimisations, 'autoencoders', ds_name, 'hyperparams.yaml')
+
+    try:
+        with open(path, 'r') as f:
+            hyperparams = Munch.fromDict(yaml.safe_load(f)).hyperparams
+            batch_size = hyperparams.pop('batch_size', configs.encode_configs.dr_hyperparams['batch_size'])
+    # Otherwise, reset to default
+    except:
+        hyperparams = configs.encode_configs.dr_hyperparams
+        batch_size = configs.encode_configs.fit_configs.batch_size
+
+    return hyperparams, batch_size
+
+
+def load_explanation_hyperparams(configs, ds_name: str):
+    """
+        Function that simply loads the hyperparameters for the optimised explanation module
+    """
+    path = os.path.join(configs.folders.optimisations, 'exp_module', ds_name, 'hyperparams.yaml')
+
+    try:
+        with open(path, 'r') as f:
+            hyperparams = Munch.fromDict(yaml.safe_load(f)).hyperparams
+    # Otherwise, reset to default
+    except:
+        hyperparams = Munch()
+        hyperparams.knn_hyperparams = configs.grouping_configs.knn_hyperparams
+        hyperparams.discretization = configs.explanation_configs.discretization
+        hyperparams.path_selection = configs.explanation_configs.path_selection
+        hyperparams.grouping = configs.explanation_configs.grouping
+
+    return hyperparams
