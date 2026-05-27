@@ -228,3 +228,5 @@ optimisations/**
 /configs.yaml
 results/**
 !results/.gitkeep
+processed_data/**
+!processed_data/.gitkeep
