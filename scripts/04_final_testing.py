@@ -114,8 +114,8 @@ if __name__ == '__main__':
         # Create the synthetic dataset
         synth_encodedX, synthY, init_indices = ess_sampler.generate_synth_dataset(
                                                         seed = int(CONFIGS.general_configs.seed),
-                                                        n_samples = int(CONFIGS.synth_dataset_configs.n_samples),
-                                                        n_original_samples = int(CONFIGS.synth_dataset_configs.n_original_samples)
+                                                        n_samples = 20000,
+                                                        n_original_samples = 20
                                                         )
         synthX = ess_sampler.decode_data(synth_encodedX)
 
