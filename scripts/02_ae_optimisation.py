@@ -256,6 +256,6 @@ if __name__ == '__main__':
 
         optimiser = OptimiseModel(dataset_name = ds_name)
         optimiser.run_optimisation(n_trials = configs.ae_opt_configs.n_trials if hasattr(configs.ae_opt_configs, 'n_trials') else 200)
-        optimiser.store_opt_results(opt_name = ds_name, store_params = True)
+        optimiser.store_opt_results(opt_name = ds_name.lower(), store_params = True)
 
         tqdm.tqdm.write(f"\n\nFinished optimisation for dataset: {ds_name}. Best score: {optimiser.study.best_value} with hyperparams: {optimiser.study.best_trial.params}\n\n")
