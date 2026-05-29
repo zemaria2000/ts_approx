@@ -29,6 +29,7 @@ import ast
 from ts_approx.ess_sampler import ESSSampler
 from sktime.classification.kernel_based import RocketClassifier
 from ts_approx.explanation_module import *
+from sklearn.metrics import silhouette_score
 
 import warnings
 warnings.filterwarnings("ignore", module="sklearn")
@@ -122,14 +123,9 @@ class OptimiseModel:
                                                 fit_kwargs = fit_kwargs)
         
         # 3. Creating a latent space representation of our data through the optimised autoencoder
-        # lat_space = hyperparams.latent_dim
-        # # If latent space is 2 or 3, we don't need a very large synth dataset to get full coverage
-        # if lat_space in [2, 3]:
-        #     n_synth_samples = self.configs.latent_space_synth_ds_sizes[lat_space]
-        # else:
-        #     n_synth_samples = self.configs.latent_space_synth_ds_sizes['default']
-        n_synth_samples = 20000
-        n_back_samples = 20   # NOTE: Fix at 20 for now
+        # n_synth_samples = int(self.configs.latent_space_synth_ds_sizes[hyperparams['latent_space']])
+        n_synth_samples = 1000
+        n_back_samples = int(min(self.configs.latent_space_synth_ds_sizes.n_background_samples, self.optX.shape[0]))
 
         self.synth_encodedX, self.synthY, _ = sampler.generate_synth_dataset(
                                                     n_samples = n_synth_samples,
@@ -147,24 +143,23 @@ class OptimiseModel:
         # 4. Sample grouping parameters
         
         # 1. KNN parameters
-        n_neighbors = trial.suggest_int('n_neighbors', 7, 13, step = 2)
-        weights = trial.suggest_categorical('weights', ['uniform', 'distance'])
+        n_neighbors = trial.suggest_int('n_neighbors', 9, 21, step = 2)
         knn_metric = trial.suggest_categorical('knn_metric', ['euclidean', 'manhattan', 'minkowski'])
-        knn_params = dict(n_neighbors = n_neighbors, weights = weights, metric = knn_metric)
+        knn_params = dict(n_neighbors = n_neighbors, metric = knn_metric)
 
         # 2. Domain discretization parameters
-        y_grid = trial.suggest_int('y_grid', 5, 50, step = 1)
-        chain_code_deg = trial.suggest_categorical('chain_code_deg', [10, 12, 15, 18, 20, 30, 36, 45])
+        y_grid = trial.suggest_int('y_grid', 25, 50, step = 1)
+        chain_code_deg = trial.suggest_categorical('chain_code_deg', [5, 6, 9, 10, 12, 15, 18, 20, 30, 36, 45])   # All are divisors of 180/360
         discrete_params = dict(y_grid = y_grid, chain_code_deg = chain_code_deg)
 
         # 3. Top path selection hyperparams
         # NOTE: I'll keep for now the number of viterbi paths and prob_threshold as fixed params... Not that relevant
-        w_dist_top_path = trial.suggest_float('w_dist_top_path', 0.1, 0.9, step = 0.1)
+        w_dist_top_path = trial.suggest_float('w_dist_top_path', 0.2, 0.8, step = 0.1)
         top_path_params = dict(w_dist = w_dist_top_path)
 
         # 4. Sample grouping
         group_metric = trial.suggest_categorical('group_metric', ['euclidean', 'manhattan', 'hamming'])
-        w_dist_group = trial.suggest_float('w_dist_group', 0.1, 0.9, step = 0.1)
+        w_dist_group = trial.suggest_float('w_dist_group', 0.2, 0.8, step = 0.1)
         min_samples_per_group = trial.suggest_float('min_samples_per_group', 0.01, 0.1, step = 0.01)
         sample_grouping_params = dict(metric = group_metric, w_dist = w_dist_group, min_samples_per_group = min_samples_per_group)
 
@@ -259,67 +254,16 @@ class OptimiseModel:
                 corrected_groups = np.searchsorted(final_groups, corrected_groups)
 
                 #### LOSS FUNCTION COMPUTATION ###
-                loss = self._compute_obj_function(corrected_groups, distances, alpha = self.alpha)
-                # loss = self._compute_obj_function_2(corrected_groups, distances, chain_distances, alpha = self.alpha)
+                loss = silhouette_score(X = synthX_position_grid, labels = corrected_groups, metric = sample_grouping_params['metric'])
                 obj_value.append(loss)
 
             return np.mean(obj_value)
 
         except Exception as e:
             trial.set_user_attr("error", str(e))
-            return 1e8
+            return -1e8
 
-    def _compute_obj_function(self, groups, distances, alpha):
-        """
-            Auxiliary function to help compute the objective function for the optimisation process, based on the grouping results. For now, it is given as a combination of a compactness metric (evaluates distances between samples to the same group + chain code distances) and a balance metric (evaluates the distribution of samples across groups, with the idea that we don't want very unbalanced groups). The final objective is given as a combination of those two metrics, with some weighting factor.
-            Args:
-                - groups: array with the group assignment for each sample
-                - distances: array with the distance of each sample to each base path (or group)
-                - chain_distances: array with the chain code distances of each sample to each base path (or group)
-                - alpha: weighting factor for the compactness metric (between 0 and 1)
-        """
 
-        # Compactness
-        per_sample_dists = distances[np.arange(len(distances)), groups]
-        compactness = (np.mean(per_sample_dists) / (np.median(distances) + float(self.configs.general_configs.eps)))
-
-        # Balance
-        n_groups = len(np.unique(groups))
-        group_counts = np.bincount(groups, minlength = n_groups)
-        proportions = group_counts / (np.sum(group_counts) + float(self.configs.general_configs.eps))
-        target_proportions = np.ones(n_groups) / n_groups
-        balance = np.mean((proportions - target_proportions) ** 2)
-
-        # Final objective
-        return alpha*compactness + (1-alpha)*balance
-
-    def _compute_obj_function_2(self, groups, distances, chain_distances, alpha = 0.6, beta = 0.3, gama = 0.1):
-        """
-            Auxiliary function to help compute the objective function for the optimisation process, based on the grouping results. For now, it is given as a combination of a compactness metric (evaluates distances between samples to the same group + chain code distances) and a balance metric (evaluates the distribution of samples across groups, with the idea that we don't want very unbalanced groups). The final objective is given as a combination of those two metrics, with some weighting factor.
-            Args:
-                - groups: array with the group assignment for each sample
-                - distances: array with the distance of each sample to each base path (or group)
-                - chain_distances: array with the chain code distances of each sample to each base path (or group)
-                - alpha: weighting factor for the compactness metric (between 0 and 1)
-                - beta: weighting factor for the chain code distances compactness metric (between 0 and 1)
-                - gama: weighting factor for the weights (between 0 and 1)
-        """
-
-        # Compactness
-        per_sample_dists = distances[np.arange(len(distances)), groups]
-        per_sample_chain_dists = chain_distances[np.arange(len(chain_distances)), groups]
-        compactness_dist = (np.mean(per_sample_dists) / (np.median(distances) + float(self.configs.general_configs.eps)))
-        compactness_chain_dist = (np.mean(per_sample_chain_dists) / (np.median(chain_distances) + float(self.configs.general_configs.eps)))
-
-        # Balance
-        n_groups = len(np.unique(groups))
-        group_counts = np.bincount(groups, minlength = n_groups)
-        proportions = group_counts / (np.sum(group_counts) + float(self.configs.general_configs.eps))
-        target_proportions = np.ones(n_groups) / n_groups
-        balance = np.mean((proportions - target_proportions) ** 2)
-
-        # Final objective
-        return alpha*compactness_dist + beta*compactness_chain_dist + (gama)*balance
         
     def run_optimisation(self, **kwargs):
         """  
@@ -327,7 +271,7 @@ class OptimiseModel:
         """
         
         self.study = optuna.create_study(
-            direction = 'minimize', 
+            direction = 'maximize', 
             sampler = optuna.samplers.TPESampler(seed = self.configs.general_configs.seed, warn_independent_sampling = False),
             load_if_exists = False
             )
@@ -352,7 +296,7 @@ class OptimiseModel:
             df = pd.concat([df, pd.concat([pd.DataFrame(trial.params, index = [i]), pd.DataFrame([trial.user_attrs], index = [i]), pd.DataFrame({'test_score': trial.value}, index = [i])], axis = 1)], axis = 0)
         cols_to_delete = [col for col in df.columns if 'aux' in col]
         df.drop(columns = cols_to_delete, inplace = True)
-        df = df.sort_values(by = 'test_score', ascending = True)
+        df = df.sort_values(by = 'test_score', ascending = False)
         df.reset_index(drop = False, inplace = True)
         df.rename(columns = {'index': 'trial_no'}, inplace = True)
 
@@ -375,7 +319,6 @@ class OptimiseModel:
             store_hyperparams.hyperparams = Munch()
             store_hyperparams.hyperparams.knn_hyperparams = dict(
                 n_neighbors = self.study.best_trial.params['n_neighbors'],
-                weights = self.study.best_trial.params['weights'],
                 metric = self.study.best_trial.params['knn_metric']
             )
             store_hyperparams.hyperparams.disretization = dict(
