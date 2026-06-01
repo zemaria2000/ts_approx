@@ -10,6 +10,7 @@ from typing import Optional, Tuple, Union
 from scipy.spatial.distance import hamming, euclidean, minkowski
 from kneeliverse.dfdt import knee, multi_knee
 from kneeliverse import kneedle, dfdt, lmethod, menger
+from sklearn.metrics import pairwise_distances
 
 def _compute_distance(path1, 
                       path2, 
@@ -384,6 +385,47 @@ def top_k_viterbi_paths(initial_probs: np.ndarray,
     probs = np.exp(log_probs)
 
     return paths, log_probs, probs
+
+
+def select_n_diverse_paths_new(paths: np.ndarray,
+                               probs: np.ndarray,
+                               w_dist: float = 0.5,
+                               metric: str = 'hamming',
+                               eps: float = 1e-6,
+                               N: int = None):
+    """
+        New function to select the most diverse paths. Instead of using crowding distances, it uses pairwise distances
+    """
+
+    # Pairwise distances
+    dist_matrix = pairwise_distances(paths, metric = metric)
+    dist_matrix = dist_matrix / (dist_matrix.max() + eps)
+    diversity_score = np.mean(dist_matrix, axis = 1)
+
+    # normalised probs
+    norm_probs = (probs - np.min(probs))/(np.max(probs) - np.min(probs) + eps)
+
+    # final score
+    score = w_dist*diversity_score + (1-w_dist)*norm_probs
+    ordered_indices = np.argsort(score)[::-1]
+    ordered_scores = score[ordered_indices]
+    if N is not None:
+        selected_paths = paths[ordered_indices][:N]
+        return selected_paths
+
+    # otherwise, we use a knee detection algorithm to find the optimal number of paths
+    x = np.arange(len(ordered_scores))
+    ranks = x.reshape(-1, 1)
+    ranks = np.hstack((ranks, ordered_scores.reshape(-1, 1)))
+    try:
+        knee = lmethod.knee(points = ranks)
+        if knee is None:
+            knee = 2
+    except:
+        knee = 2
+
+    return knee
+
 
 def select_n_diverse_paths(paths: np.ndarray,
                            probs: np.ndarray,
