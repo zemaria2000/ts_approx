@@ -230,3 +230,5 @@ results/**
 !results/.gitkeep
 processed_data/**
 !processed_data/.gitkeep
+
+scripts/debug_testing.py
