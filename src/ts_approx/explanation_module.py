@@ -98,7 +98,8 @@ def identify_boundary_samples(
                             encoded_X,
                             labels,
                             knn_kwargs: dict = None,
-                            min_proportion: float = 0.25):
+                            min_proportion: float = 0.25,
+                            knn_model = None):
     """
         Method to identify the boundary samples in the encoded synthetic dataset through KNN.
         Args:
@@ -106,18 +107,22 @@ def identify_boundary_samples(
             - encoded_Y (np.ndarray): encoded training labels vector, of shape (n_samples, )
             - knn_kwargs (dict): dictionary of keyword arguments to be passed to the KNN model
             - min_proportion (float): minimum proportion of neighbours that should belong to a different class for a sample to be considered a boundary sample
+            - knn_model: a pre-fitted KNN model (optional)
         Returns:
             - boundary_samples_idx (np.ndarray): indices of the boundary samples in the encoded dataset
             - remaining_samples_idx (np.ndarray): indices of the remaining samples in the encoded dataset
             - dataset_info (dict): dictionary containing information about the distribution of classes in the neighbourhood of each sample. The keys are tuples with the class combinations, and the values are dictionaries with the count of samples for each combination and their corresponding indexes in the dataset
     """
 
-    if knn_kwargs is None:
-        knn_kwargs = dict(n_neighbors = 5, metric = 'euclidean')
-    
-    # Fit the knn classifier
-    knn = KNN(**knn_kwargs)
-    knn.fit(encoded_X, labels)
+    # Managing the knn model - if provided, skip to the prediction part
+    if knn_model is not None:
+       knn = knn_model 
+    else:
+        if knn_kwargs is None:
+            knn_kwargs = dict(n_neighbors = 5, metric = 'euclidean')
+        # Fit the knn classifier
+        knn = KNN(**knn_kwargs)
+        knn.fit(encoded_X, labels)
 
     # Get the probabilities of the neighbour classes for each sample
     probs = knn.predict_proba(encoded_X)
