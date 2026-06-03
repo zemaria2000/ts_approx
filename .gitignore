@@ -230,5 +230,7 @@ results/**
 !results/.gitkeep
 processed_data/**
 !processed_data/.gitkeep
+models/**
+!models/.gitkeep
 
 scripts/debug_testing.py
