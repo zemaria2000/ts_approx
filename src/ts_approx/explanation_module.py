@@ -143,354 +143,187 @@ def create_chain_code_encoding(samples: np.ndarray, deg: float = 30.):
 
 def retrieve_path_probabilities(n_timesteps: int,
                                 position_grid: np.ndarray,
-                                y_grid: int = 10):
+                                y_grid: int = 10,
+                                alpha: float = 0.1):
     """
         Retrievving the probabilities of each individual jump from a position y_t in time-step t to a position y_(t+1) in time-step t+1. If we have a grid of 10 cells, we will have a 10x10x(n_timesteps - 1) array with the probabilities of each jump.
         Args:
             - n_timesteps (int): number of time steps
             - position_grid (np.ndarray): array of shape (n_samples, n_time_steps) with the cell assignments for each sample and time-step
             - y_grid (int): number of cells in the grid for y-axis. IMPORTANT: this should be the same as the one used in the sample_discretization function, otherwise the cell assignments will not be correct.
+            - alpha (float): smoothing parameter to avoid zero probabilities.
         Returns:
             - initial_probs (np.ndarray): array of shape (y_grid, ) with the initial probabilities of being in each cell at time-step 0
             - prob_matrix (np.ndarray): array of shape (n_timesteps - 1, y_grid, y_grid) with the probabilities of jumping from each cell at time-step t to each cell at time-step t+1
     """
 
-    # 1. Retrieve the initial probabilities 
-    initial_probs = np.zeros(y_grid, dtype = float)
-    initial_cell_positions = position_grid[:, 0]
-    np.add.at(
-        initial_probs,
-        initial_cell_positions,
-        1
-    )
-    initial_probs = initial_probs/np.sum(initial_probs)
+    # Initial probabilities (smoothed)
+    initial_probs = np.zeros(y_grid, dtype=float)
+    np.add.at(initial_probs, position_grid[:, 0], 1)
+    initial_probs = (initial_probs + alpha) / (initial_probs.sum() + alpha * y_grid)
 
-    # 2. Transition probabilities
-    prob_matrix = np.zeros(
-        (n_timesteps - 1, y_grid, y_grid),
-        dtype=float
-    )
+    # Transition probabilities (smoothed, row-wise)
+    prob_matrix = np.zeros((n_timesteps - 1, y_grid, y_grid), dtype=float)
     for t in range(n_timesteps - 1):
-        prev_cell_positions = position_grid[:, t]
-        current_cell_positions = position_grid[:, t + 1]
         current_counts = np.zeros((y_grid, y_grid), dtype=float)
         np.add.at(
             current_counts,
-            (prev_cell_positions, current_cell_positions),
-            1
+            (position_grid[:, t], position_grid[:, t + 1]),
+            1,
         )
-        probabilities = current_counts/np.sum(current_counts)
-        prob_matrix[t] = probabilities     
+        smoothed = current_counts + alpha
+        row_sums = smoothed.sum(axis=1, keepdims=True)
+        prob_matrix[t] = smoothed / row_sums
 
-    return initial_probs, prob_matrix      
+    return initial_probs, prob_matrix  
 
-def top_k_viterbi_paths(initial_probs: np.ndarray,
-                        transition_probs: np.ndarray,
-                        eps: float = 1e-8,
-                        k_final: int = 200,
-                        k_per_state: Optional[int] = None,
-                        prob_threshold: Optional[float] = None,
-                        show_progress: bool = True):
+
+def diverse_viterbi_paths(initial_probs: np.ndarray,
+                          transition_probs: np.ndarray,
+                          n_paths: int,
+                          penalty: float = 2.0,
+                          eps: float = 1e-8,
+                          show_progress: bool = True):
     """
-        Computing the top-k Viterbi paths using a per-state top-k dynamic programming approach through backpointers.
+        Iteratively find diverse high-probability paths. After each Viterbi run,
+        we penalise transitions used by the found path in the log-transition
+        matrix, so the next run is forced into a different region of path-space.
+
         Args:
-            - initial_probs (np.ndarray): array of shape (y_grid, ) with the initial probabilities of being in each cell at time-step
-            - transition_probs (np.ndarray): array of shape (n_timesteps - 1, y_grid, y_grid) with the probabilities of jumping from each cell at time-step t to each cell at time-step t+1
-            - eps (float): Small value used only to avoid log underflow for positive probabilities. Zero probabilities remain impossible.
-            - k_final (int): Number of top paths to retrieve at the end of the process. This is the main parameter that controls the number of paths we will get at the end.
-            - k_per_state (Optional[int]): Number of partial paths to keep per state at each time step. If None, defaults to k_final.
-            - prob_threshold (Optional[float]): Minimum probability threshold for considering a path. If None, no threshold is applied. This can speed up the process by ignoring very unlikely transitions.
-            - show_progress (bool): Whether to display a progress bar during computation.
+            - initial_probs: Initial state probabilities.
+            - transition_probs: Transition probabilities.
+            - n_paths: Number of diverse paths to find.
+            - penalty: how much log-probability to subtract per used transition.
+                     Larger = more aggressive diversity.
+            - eps: Small value to avoid taking log of zero.
+            - show_progress: Whether to show a progress bar.
     """
 
-    initial_probs = np.asarray(initial_probs, dtype=float)
-    transition_probs = np.asarray(transition_probs, dtype=float)
-    n_timesteps = transition_probs.shape[0] + 1
-    n_states = initial_probs.shape[0]
+    log_initial = np.log(np.maximum(initial_probs, eps))
+    log_trans = np.log(np.maximum(transition_probs, eps))
+    # mask of structurally impossible transitions (kept at -inf)
+    impossible = transition_probs <= 0
+    log_trans[impossible] = -np.inf
 
-    # Small verifications
-    if initial_probs.ndim != 1:
-        raise ValueError("initial_probs must have shape (n_states,).")
-    if transition_probs.ndim != 3:
-        raise ValueError(
-            "transition_probs must have shape "
-            "(n_timesteps - 1, n_states, n_states)."
-        )
-    if transition_probs.shape[1] != n_states or transition_probs.shape[2] != n_states:
-        raise ValueError(
-            "transition_probs must have shape "
-            "(n_timesteps - 1, n_states, n_states), where n_states matches "
-            "initial_probs.shape[0]."
-        )
-    if k_per_state is None:
-        k_per_state = k_final
+    T = transition_probs.shape[0] + 1
+    S = initial_probs.shape[0]
+    log_initial_work = log_initial.copy()
+    log_trans_work = log_trans.copy()
 
-    #####################################
-    # Logarithm of the probabilities
-    #####################################
-    log_initial = np.full(n_states, -np.inf, dtype=float)
-    valid_initial = initial_probs > 0   # NOTE: We automatically filter out impossible paths
-    log_initial[valid_initial] = np.log(
-        np.maximum(initial_probs[valid_initial], eps)
-    )
+    found_paths = []
+    found_log_probs = []
 
-    #####################################
-    # Convert transition probs to log-space
-    #####################################
-    valid_transitions = transition_probs > 0 if prob_threshold is None else transition_probs > prob_threshold
-    log_transitions = np.full_like(transition_probs, -np.inf, dtype=float)
-    log_transitions[valid_transitions] = np.log(
-        np.maximum(transition_probs[valid_transitions], eps)
-    )
-
-    #####################################
-    # Auxiliar scoring variables
-    #####################################  
-    # scores[t, state, rank] stores the log-prob of the rank-th best partial path ending in 'state' at time 't'
-    # back_state[t, state, rank] and back_rank[t, state, rank] provide the previous state for path ending at 'state' with rank 'rank' at 't+1', and the previous rank at time 't'
-    scores = np.full(
-        (n_timesteps, n_states, k_per_state),
-        -np.inf,
-        dtype=float,
-    )
-    back_state = np.full(
-        (n_timesteps - 1, n_states, k_per_state),
-        -1,
-        dtype=int,
-    )
-    back_rank = np.full(
-        (n_timesteps - 1, n_states, k_per_state),
-        -1,
-        dtype=int,
-    )
-
-    # Initialisation for t = 0
-    scores[0, :, 0] = log_initial
-
-    iterator = range(n_timesteps - 1)
+    iterator = range(n_paths)
     if show_progress:
-        iterator = tqdm.tqdm(iterator, desc = 'Time-steps')
+        iterator = tqdm.tqdm(iterator, desc='Diverse paths')
+
+    for _ in iterator:
+        # Standard single-best Viterbi on the (possibly penalised) model
+        scores = np.full((T, S), -np.inf)
+        backptr = np.full((T - 1, S), -1, dtype=int)
+        scores[0] = log_initial_work
+
+        for t in range(T - 1):
+            # cand[i, j] = score of being at i at time t, then going to j
+            cand = scores[t][:, None] + log_trans_work[t]
+            backptr[t] = np.argmax(cand, axis=0)
+            scores[t + 1] = cand[backptr[t], np.arange(S)]
+
+        # No reachable end state => stop early
+        if not np.isfinite(scores[-1]).any():
+            break
+
+        end_state = int(np.argmax(scores[-1]))
+        log_p = float(scores[-1, end_state])
+
+        # Reconstruct
+        path = np.zeros(T, dtype=int)
+        path[-1] = end_state
+        for t in range(T - 2, -1, -1):
+            path[t] = backptr[t, path[t + 1]]
+
+        # Score against ORIGINAL (unpenalised) model for honest log-prob
+        original_log_p = log_initial[path[0]] + sum(
+            log_trans[t, path[t], path[t + 1]] for t in range(T - 1)
+        )
+
+        found_paths.append(path)
+        found_log_probs.append(original_log_p)
+
+        # Penalise transitions used by this path (in the WORKING copy only)
+        log_initial_work[path[0]] -= penalty
+        for t in range(T - 1):
+            log_trans_work[t, path[t], path[t + 1]] -= penalty
+
+    return np.array(found_paths), np.array(found_log_probs)
 
 
-    #####################################
-    # Main recursive loop
-    #####################################     
-
-    for t in iterator:
-
-        prev_scores = scores[t]
-
-        for next_state in tqdm.tqdm(range(n_states), desc = 'Next States', leave = False):
-
-            # Candidate scores
-            candidate_scores = (prev_scores + log_transitions[t, :, next_state][:, None])
-            flat_scores = candidate_scores.ravel()
-            finite_mask = np.isfinite(flat_scores)
-            # In case no score is valid...
-            if not np.any(finite_mask):
-                continue
-            
-            # Compute the valid scores
-            valid_flat_indices = np.where(finite_mask)[0]
-            valid_scores = flat_scores[valid_flat_indices]            
-            n_keep = min(k_per_state, len(valid_scores))
-
-            # Get top n_keep candidates without sorting all candidates.
-            if len(valid_scores) > n_keep:
-                top_local_indices = np.argpartition(
-                    valid_scores,
-                    -n_keep,
-                )[-n_keep:]
-            else:
-                top_local_indices = np.arange(len(valid_scores))            
-
-            # Sort only the selected candidates.
-            top_local_indices = top_local_indices[
-                np.argsort(valid_scores[top_local_indices])[::-1]
-            ]
-
-            top_flat_indices = valid_flat_indices[top_local_indices]
-            top_scores = flat_scores[top_flat_indices]
-
-            previous_states = top_flat_indices // k_per_state
-            previous_ranks = top_flat_indices % k_per_state
-
-            scores[t + 1, next_state, :n_keep] = top_scores
-            back_state[t, next_state, :n_keep] = previous_states
-            back_rank[t, next_state, :n_keep] = previous_ranks
-
-    #####################################
-    # Final global top-k selection across all ending states and ranks.
-    #####################################
-    final_scores_flat = scores[-1].ravel()
-    finite_mask = np.isfinite(final_scores_flat)
-
-    if not np.any(finite_mask):
-        empty_paths = np.empty((0, n_timesteps), dtype=int)
-        empty_log_probs = np.empty((0,), dtype=float)
-        empty_probs = np.empty((0,), dtype=float)
-
-        return empty_paths, empty_log_probs, empty_probs
-
-    valid_final_indices = np.where(finite_mask)[0]
-    valid_final_scores = final_scores_flat[valid_final_indices]
-
-    n_returned = min(k_final, len(valid_final_scores))
-
-    # Select only the top n_returned candidates without sorting all candidates.
-    if len(valid_final_scores) > n_returned:
-        top_final_local_indices = np.argpartition(
-            valid_final_scores,
-            -n_returned,
-        )[-n_returned:]
-    else:
-        top_final_local_indices = np.arange(len(valid_final_scores))
-
-    top_final_local_indices = top_final_local_indices[
-        np.argsort(valid_final_scores[top_final_local_indices])[::-1]
-    ]
-
-    top_final_flat_indices = valid_final_indices[top_final_local_indices]
-    log_probs = final_scores_flat[top_final_flat_indices]
-
-    final_states = top_final_flat_indices // k_per_state
-    final_ranks = top_final_flat_indices % k_per_state
-
-    #####################################
-    # Reconstruct paths using backpointers.
-    #####################################
-    paths = np.zeros((n_returned, n_timesteps), dtype=int)
-
-    for path_idx in range(n_returned):
-        state = final_states[path_idx]
-        rank = final_ranks[path_idx]
-
-        for t in range(n_timesteps - 1, -1, -1):
-            paths[path_idx, t] = state
-
-            if t > 0:
-                previous_state = back_state[t - 1, state, rank]
-                previous_rank = back_rank[t - 1, state, rank]
-
-                if previous_state < 0 or previous_rank < 0:
-                    raise RuntimeError(
-                        "Invalid backpointer encountered during path "
-                        "reconstruction. This usually indicates that a path "
-                        "with -inf probability was selected unexpectedly."
-                    )
-
-                state = previous_state
-                rank = previous_rank
-
-    probs = np.exp(log_probs)
-
-    return paths, log_probs, probs
-
-
-def select_n_diverse_paths_new(paths: np.ndarray,
-                               probs: np.ndarray,
-                               w_dist: float = 0.5,
-                               metric: str = 'hamming',
-                               eps: float = 1e-6,
-                               N: int = None):
+def select_n_diverse_paths_greedy(paths: np.ndarray,
+                                  log_probs: np.ndarray,
+                                  w_dist: float = 0.5,
+                                  metric: str = 'hamming',
+                                  N: int = None,
+                                  eps: float = 1e-6):
     """
-        New function to select the most diverse paths. Instead of using crowding distances, it uses pairwise distances
+        Greedy farthest-point selection blended with path log-probability.
+        Diversity is measured against the ALREADY-SELECTED set, not the full pool,
+        which is what actually produces a spread-out archetype set.
+        Args:
+            - paths: array of shape (n_paths, n_timesteps) with the paths to select from
+            - log_probs: array of shape (n_paths, ) with the log-probabilities of each path
+            - w_dist: weight to apply to the distance term in the selection score. Higher means more emphasis on diversity, lower means more emphasis on log-probability.
+            - metric: distance metric to use for the distance between the paths. Can be 'euclidean', 'manhattan', 'hamming'
+            - N: number of paths to select. If None, the method will automatically determine the optimal number of paths based on the knee point in the score trace.
     """
 
-    # Pairwise distances
+    n_paths = paths.shape[0]
     dist_matrix = pairwise_distances(paths, metric = metric)
     dist_matrix = dist_matrix / (dist_matrix.max() + eps)
-    diversity_score = np.mean(dist_matrix, axis = 1)
 
-    # normalised probs
-    norm_probs = (probs - np.min(probs))/(np.max(probs) - np.min(probs) + eps)
+    norm_logp = (log_probs - log_probs.min()) / (log_probs.max() - log_probs.min() + eps)
 
-    # final score
-    score = w_dist*diversity_score + (1-w_dist)*norm_probs
-    ordered_indices = np.argsort(score)[::-1]
-    ordered_scores = score[ordered_indices]
+    # Seed: highest log-prob path
+    selected = [int(np.argmax(norm_logp))]
+    remaining = set(range(n_paths)) - set(selected)
+
+    # Track each remaining path's min distance to the selected set
+    min_dist_to_selected = dist_matrix[selected[0]].copy()
+
+    scores_trace = [w_dist * 0.0 + (1 - w_dist) * norm_logp[selected[0]]]
+
+    target = N if N is not None else n_paths  # generate full ranking, knee-cut later
+
+    while len(selected) < target and remaining:
+        candidates = np.array(sorted(remaining))
+        div_term = min_dist_to_selected[candidates]
+        prob_term = norm_logp[candidates]
+        score = w_dist * div_term + (1 - w_dist) * prob_term
+
+        best_local = np.argmax(score)
+        best_idx = int(candidates[best_local])
+
+        selected.append(best_idx)
+        scores_trace.append(float(score[best_local]))
+        remaining.remove(best_idx)
+
+        # Update min-distance-to-selected for the rest
+        min_dist_to_selected = np.minimum(min_dist_to_selected, dist_matrix[best_idx])
+
     if N is not None:
-        selected_paths = paths[ordered_indices][:N]
-        return selected_paths
+        return paths[selected]
 
-    # otherwise, we use a knee detection algorithm to find the optimal number of paths
-    x = np.arange(len(ordered_scores))
-    ranks = x.reshape(-1, 1)
-    ranks = np.hstack((ranks, ordered_scores.reshape(-1, 1)))
+    # Knee on the score trace to auto-pick N
+    scores_arr = np.array(scores_trace)
+    ranks = np.column_stack([np.arange(len(scores_arr)), scores_arr])
     try:
-        knee = lmethod.knee(points = ranks)
-        if knee is None:
-            knee = 2
-    except:
-        knee = 2
+        k = lmethod.knee(points=ranks[1:])  # skip the first point (always selected, zero diversity)
+        if k is None:
+            k = 3   # Just to ensure we have at least 3 archetypes, otherwise we might end up with a very small set of archetypes that are not very useful for the explanations
+    except Exception:
+        k = 3
 
-    return knee
+    return paths[selected[:np.max((k, 5))]]
 
-
-def select_n_diverse_paths(paths: np.ndarray,
-                           probs: np.ndarray,
-                           w_dist: float = 0.5,
-                           N: int = None,
-                           r_threshold: float = 0.1):
-    """
-        After defining the best paths, this function should be used to select the N most diverse ones based on a mix of a distance metric with their probabilities, both normalised!
-        Args:
-            - paths (np.ndarray): array with all the paths, of shape (n_paths, n_timesteps)
-            - probs (np.ndarray): array with the probabilities of each path, of shape (n_paths, )
-            - w_dist (float): weight to be applied to the distance metric in the final score for selecting the paths. The final score will be a mix of the distance to the already selected paths and the probability of the path, both normalised. A higher w_dist will give more importance to the distance metric, while a lower w_dist will give more importance to the probabilities.
-            - N (int): Number of diverse paths to select
-            - r_threshold (float): Threshold for the knee defining radius
-    """
-    dists = _compute_crowding_distance(paths)
-    # normalised distances + probs
-    norm_top_probs = (probs - np.min(probs))/(np.max(probs) - np.min(probs))
-    norm_distances = (dists - np.min(dists))/(np.max(dists) - np.min(dists))
-    # final score
-    score = w_dist*norm_distances + (1 - w_dist)*norm_top_probs
-    ordered_indices = np.argsort(score)[::-1]
-    ordered_scores = score[ordered_indices]
-    if N is not None:
-        selected_paths = paths[ordered_indices][:N]
-        return selected_paths
-
-    # otherwise, we use a knee detection algorithm to find the optimal number of paths
-    x = np.arange(len(ordered_scores))
-    ranks = x.reshape(-1, 1)
-    ranks = np.hstack((ranks, ordered_scores.reshape(-1, 1)))
-    try:
-        knee = lmethod.knee(points = ranks)
-        if knee is None:
-            knee = 2
-    except:
-        knee = 2
-
-    # # NOTE: different approach
-    # diff = []
-    # for idx in range(len(ranks) - 1):
-    #     if idx == 0 or idx == 200:
-    #         continue
-    #     diff.append((ranks[idx-1, 1] - ranks[idx, 1]) - (ranks[idx, 1] - ranks[idx+1, 1]))
-    # a = np.argsort(diff)[::-1]
-    # knee = a[0] + 1
-    # selected_paths = paths[ordered_indices][:knee+1]
-
-    # # I only want to select points where the concativity is clockwise, meaning that we only have points where we have a significant decrease before a smaller decrease, and not the opposite
-    # valid_idxs = [i for i, conc in enumerate(concs) if conc.value == 'counter-clockwise']
-    # knees, concs = knees[valid_idxs], concs[valid_idxs]
-
-    # # Radius verification
-    # valid_knees = []
-    # for knee_idx in knees:
-    #     radius = _get_circum_radius(ranks, knee_idx)
-    #     if radius < r_threshold:
-    #         valid_knees.append(knee_idx)
-    
-    # knees = kneedle.knees(points = ranks, sensitivity = 1, t = 0.05)
-    # selected_paths = paths[ordered_indices][:valid_knees[0]+1] if len(valid_knees) > 0 else paths[ordered_indices][:knees[0]+1]
-    
-    selected_paths = paths[ordered_indices][:knee+1]
-
-    return selected_paths
 
 def sample_grouping(base_paths: np.ndarray,
                     base_chain_codes: np.ndarray,
@@ -524,8 +357,8 @@ def sample_grouping(base_paths: np.ndarray,
         dists[i] = np.array([_compute_distance(path, base_path, metric) for base_path in base_paths])
         chain_dists[i] = np.array([_compute_distance(sample_chain_codes[i], base_chain_codes[j], metric) for j in range(n_base_paths)])
     # Normalise distances
-    norm_dists = (dists - np.min(dists, axis = 0))/(np.max(dists, axis = 0) - np.min(dists, axis = 0) + 1e-8)
-    norm_chain_dists = (chain_dists - np.min(chain_dists, axis = 0))/(np.max(chain_dists, axis = 0) - np.min(chain_dists, axis = 0) + 1e-8)
+    norm_dists = (dists - np.min(dists, axis = 1, keepdims = True))/(np.max(dists, axis = 1, keepdims = True) - np.min(dists, axis = 1, keepdims = True) + 1e-8)
+    norm_chain_dists = (chain_dists - np.min(chain_dists, axis = 1, keepdims = True))/(np.max(chain_dists, axis = 1, keepdims = True) - np.min(chain_dists, axis = 1, keepdims = True) + 1e-8)
     # Final distance for grouping
     final_dists = w_path_dist*norm_dists + (1-w_path_dist)*norm_chain_dists
     # Assign each sample to the closest base path group
