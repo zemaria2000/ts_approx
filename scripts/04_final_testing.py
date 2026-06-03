@@ -54,6 +54,7 @@ if __name__ == '__main__':
         ################################################################
         
         data, labels, _, _, _, _ = load_processed_data(ds_name = ds_name, processed_data_path = CONFIGS.folders.processed_data)
+        real_min, real_max = np.max(data), np.min(data)
         tqdm.tqdm.write(f"Data for dataset {ds_name} has been successfully loaded. Data shape: {data.shape}, Labels shape: {labels.shape}, Class distribution: {np.bincount(labels)}")
 
         ################################################################
@@ -118,6 +119,11 @@ if __name__ == '__main__':
                                                         n_original_samples = 20
                                                         )
         synthX = ess_sampler.decode_data(synth_encodedX)
+        np.save(os.path.join(results_path, 'synthetic_dataset.npy'), synthX)
+
+        # Max and min values for plotting purposes
+        synth_max = np.max(synthX)
+        synth_min = np.min(synthX)
 
         tqdm.tqdm.write(f"Synthetic dataset has been successfully generated. Synth data shape: {synthX.shape}, Synth labels shape: {synthY.shape}, Class distribution: {np.bincount(synthY)}")
 
@@ -198,7 +204,7 @@ if __name__ == '__main__':
 
             # 1. Discretize our sample domain 
             y_bins = create_position_grid(bounds = (np.min(combo_samples), np.max(combo_samples)),
-                                        y_grid = explanation_hyperparams.disretization.y_grid,
+                                        y_grid = explanation_hyperparams.discretization.y_grid,
                                         eps = float(CONFIGS.general_configs.eps))
             synthX_position_grid = assign_to_grid(samples = combo_samples,
                                                 y_bins = y_bins)                                                        
@@ -206,23 +212,25 @@ if __name__ == '__main__':
             # 2. Compute the transition probabilities
             init_synth_transition_probs, synth_transition_probs = retrieve_path_probabilities(n_timesteps = combo_samples.shape[1],
                                                                                             position_grid = synthX_position_grid,
-                                                                                            y_grid = explanation_hyperparams.disretization.y_grid)
-            top_paths, top_log_probs, top_probs = top_k_viterbi_paths(initial_probs = init_synth_transition_probs,
+                                                                                            y_grid = explanation_hyperparams.discretization.y_grid)
+            top_paths, top_log_probs = diverse_viterbi_paths(initial_probs = init_synth_transition_probs,
                                                                     transition_probs = synth_transition_probs,
+                                                                    n_paths = explanation_hyperparams.path_selection.n_viterbi_paths,
                                                                     eps = float(CONFIGS.general_configs.eps),
-                                                                    k_final = CONFIGS.explanation_configs.path_selection.n_viterbi_paths,
-                                                                    prob_threshold = CONFIGS.explanation_configs.path_selection.prob_threshold)
+                                                                    penalty = explanation_hyperparams.path_selection.penalty,
+                                                                    show_progress = False)
             
             # 3. From these paths, select the N most diverse ones to be used as the "centroids"
-            top_diverse_paths = select_n_diverse_paths(paths = top_paths, 
-                                                    probs = top_probs,
+            top_diverse_paths = select_n_diverse_paths_greedy(paths = top_paths, 
+                                                    log_probs = top_log_probs,
                                                     w_dist = explanation_hyperparams.path_selection.w_dist, 
+                                                    metric = explanation_hyperparams.path_selection.metric
                                                     )
 
             # 4. Auxiliary step to create chain code encodings for the samples + selected paths
-            synthX_chain_codes = create_chain_code_encoding(samples = synthX_position_grid, deg = explanation_hyperparams.disretization.chain_code_deg)
+            synthX_chain_codes = create_chain_code_encoding(samples = synthX_position_grid, deg = explanation_hyperparams.discretization.chain_code_deg)
             top_diverse_paths_chain_codes = create_chain_code_encoding(samples = top_diverse_paths,
-                                                                    deg = explanation_hyperparams.disretization.chain_code_deg)
+                                                                    deg = explanation_hyperparams.discretization.chain_code_deg)
             
             # 5. Cluster each individual sample
             groups, distances = sample_grouping(base_paths = top_diverse_paths,
@@ -239,7 +247,7 @@ if __name__ == '__main__':
             # 6. Correcting the groups
             # NOTE: the corrected groups DO NOT RETURN THE SAME NUMBER OF GROUPS AS THE BASE PATHS. Since the groups might have merged, we will most likely end up with less groups than base paths, and we need to filter that information!!
             final_groups = np.unique(corrected_groups)
-            final_top_paths, final_top_probs, final_top_chain_codes = top_diverse_paths[final_groups], top_probs[final_groups], top_diverse_paths_chain_codes[final_groups]
+            final_top_paths, final_top_log_probs, final_top_chain_codes = top_diverse_paths[final_groups], top_log_probs[final_groups], top_diverse_paths_chain_codes[final_groups]
             final_corrected_groups = np.searchsorted(final_groups, corrected_groups)  # Will correct indexes to match the new number of groups!
 
             # 7. Storing the different information for the current combo
@@ -247,12 +255,13 @@ if __name__ == '__main__':
             overall_info[class_combo].group_labels = final_corrected_groups
             overall_info[class_combo].base_info = Munch(
                 base_paths = final_top_paths,
-                base_probs = final_top_probs,
+                base_probs = final_top_log_probs,
                 base_chain_codes = final_top_chain_codes,
                 y_bins = y_bins
             )
 
             # 8. Plotting the different groups with their corresponding splines
+            bin_centers = 0.5 * (y_bins[:-1] + y_bins[1:])
             fig, ax = plt.subplots(nrows = len(np.unique(final_corrected_groups)), figsize = (10, 3*len(np.unique(final_corrected_groups))), sharey = True)
             for label in np.unique(final_corrected_groups):
                 # Retrieve samples + spline predictions
@@ -263,12 +272,24 @@ if __name__ == '__main__':
                         ax[label].plot(sample, color = plots.palettes.blue_palette[i%8], alpha = 0.5)
                     except:
                         ax.plot(sample, color = plots.palettes.blue_palette[i%8], alpha = 0.5)
+                # Plot now the corresponding base path
+                base_path = final_top_paths[label]
+                discrete_path = np.clip(base_path, 0, len(bin_centers) - 1)
+                real_path = bin_centers[discrete_path]
+                try:
+                    ax[label].plot(real_path, color = 'red', linewidth = 1, label = 'Base Path')
+                except:
+                    ax.plot(real_path, color = 'red', linewidth = 1, label = 'Base Path')
                 try: 
                     ax[label].set_title(f'Group {label} - Class Combo {class_combo}')
                     ax[label].legend()
+                    # NOTE: This way, we can more clearly see the different groups and their corresponding base paths across classes
+                    ax[label].set_ylim([synth_min - 0.1*(synth_max - synth_min), synth_max + 0.1*(synth_max - synth_min)])
                 except:
                     ax.set_title(f'Group {label} - Class Combo {class_combo}')
                     ax.legend()
+                    ax.set_ylim([synth_min - 0.1*(synth_max - synth_min), synth_max + 0.1*(synth_max - synth_min)])
+                
             plt.tight_layout()
             fig.savefig(os.path.join(fig_path, f'synth_class_combo_{class_combo}_groups.pdf'), dpi = 300)
 
@@ -290,61 +311,67 @@ if __name__ == '__main__':
         
         for class_combo, info in original_ds_info.items():
 
-            if len(class_combo) > 2:
-                continue
+            try:
+                if len(class_combo) > 2:
+                    continue
 
-            class_combo = tuple(int(x) for x in class_combo)
+                class_combo = tuple(int(x) for x in class_combo)
 
-            # 2. Extract the relevant information
-            # for the real data
-            combo_real_samples_idx = info['indexes']
-            combo_real_samples = data[combo_real_samples_idx]
-            # and for the synthetic data
-            base_combo_paths = overall_info[class_combo].base_info.base_paths
-            base_combo_chain_codes = overall_info[class_combo].base_info.base_chain_codes
+                # 2. Extract the relevant information
+                # for the real data
+                combo_real_samples_idx = info['indexes']
+                combo_real_samples = data[combo_real_samples_idx]
+                # and for the synthetic data
+                base_combo_paths = overall_info[class_combo].base_info.base_paths
+                base_combo_chain_codes = overall_info[class_combo].base_info.base_chain_codes
 
-            # 3. Discretize our domain - position and transition-wise
-            base_y_bins = overall_info[class_combo].base_info.y_bins
-            real_samples_position_grid = assign_to_grid(samples = combo_real_samples,
-                                                    y_bins = base_y_bins)
-            real_samples_chain_codes = create_chain_code_encoding(samples = real_samples_position_grid, deg = explanation_hyperparams.disretization.chain_code_deg)
+                # 3. Discretize our domain - position and transition-wise
+                base_y_bins = overall_info[class_combo].base_info.y_bins
+                real_samples_position_grid = assign_to_grid(samples = combo_real_samples,
+                                                        y_bins = base_y_bins)
+                real_samples_chain_codes = create_chain_code_encoding(samples = real_samples_position_grid, deg = explanation_hyperparams.discretization.chain_code_deg)
 
-            # 4. Assign each real sample to the closest group, following the same distance metric as before
-            groups, distances = sample_grouping(base_paths = base_combo_paths,
-                                    base_chain_codes = base_combo_chain_codes,
-                                    sample_paths = real_samples_position_grid,
-                                    sample_chain_codes = real_samples_chain_codes,
-                                    metric = explanation_hyperparams.grouping.metric,
-                                    w_path_dist = explanation_hyperparams.grouping.w_dist)
-            # NOTE: Here, we will not correct the groups!!
+                # 4. Assign each real sample to the closest group, following the same distance metric as before
+                groups, distances = sample_grouping(base_paths = base_combo_paths,
+                                        base_chain_codes = base_combo_chain_codes,
+                                        sample_paths = real_samples_position_grid,
+                                        sample_chain_codes = real_samples_chain_codes,
+                                        metric = explanation_hyperparams.grouping.metric,
+                                        w_path_dist = explanation_hyperparams.grouping.w_dist)
+                # NOTE: Here, we will not correct the groups!!
 
-            # 5. Storing also this real information in the overall info object
-            overall_info[class_combo].real_data_info = Munch(
-                sample_idxs = combo_real_samples_idx,
-                sample_groups = groups,
-                sample_distances = distances
-            )
+                # 5. Storing also this real information in the overall info object
+                overall_info[class_combo].real_data_info = Munch(
+                    sample_idxs = combo_real_samples_idx,
+                    sample_groups = groups,
+                    sample_distances = distances
+                )
 
-            # 6. Plotting the different groups with their corresponding base paths
-            fig, ax = plt.subplots(nrows = len(np.unique(overall_info[class_combo].group_labels)), figsize = (10, 3*len(np.unique(overall_info[class_combo].group_labels))), sharey = True)
-            for label in np.unique(overall_info[class_combo].group_labels):
-                # Retrieve samples + spline predictions
-                group_samples = combo_real_samples[groups == label]
-                # Plot each sample
-                for i, sample in enumerate(group_samples):
+                # 6. Plotting the different groups with their corresponding base paths
+                fig, ax = plt.subplots(nrows = len(np.unique(overall_info[class_combo].group_labels)), figsize = (10, 3*len(np.unique(overall_info[class_combo].group_labels))), sharey = True)
+                for label in np.unique(overall_info[class_combo].group_labels):
+                    # Retrieve samples + spline predictions
+                    group_samples = combo_real_samples[groups == label]
+                    # Plot each sample
+                    for i, sample in enumerate(group_samples):
+                        try:
+                            ax[label].plot(sample, color = plots.palettes.blue_palette[i%8], alpha = 0.5)
+                        except:
+                            ax.plot(sample, color = plots.palettes.blue_palette[i%8], alpha = 0.5)
                     try:
-                        ax[label].plot(sample, color = plots.palettes.blue_palette[i%8], alpha = 0.5)
+                        ax[label].set_title(f'Group {label} - Class Combo {class_combo} - No. Samples: {group_samples.shape[0]}')
+                        ax[label].legend()
+                        ax[label].set_ylim([real_min - 0.1*(real_max - real_min), real_max + 0.1*(real_max - real_min)])
                     except:
-                        ax.plot(sample, color = plots.palettes.blue_palette[i%8], alpha = 0.5)
-                try:
-                    ax[label].set_title(f'Group {label} - Class Combo {class_combo} - No. Samples: {group_samples.shape[0]}')
-                    ax[label].legend()
-                except:
-                    ax.set_title(f'Group {label} - Class Combo {class_combo} - No. Samples: {group_samples.shape[0]}')
-                    ax.legend()
-            plt.tight_layout()
-            fig.savefig(os.path.join(fig_path, f'real_data_combo_{class_combo}_groups.pdf'), dpi = 300)
-
+                        ax.set_title(f'Group {label} - Class Combo {class_combo} - No. Samples: {group_samples.shape[0]}')
+                        ax.legend()
+                        ax.set_ylim([real_min - 0.1*(real_max - real_min), real_max + 0.1*(real_max - real_min)])
+                plt.tight_layout()
+                fig.savefig(os.path.join(fig_path, f'real_data_combo_{class_combo}_groups.pdf'), dpi = 300)
+            
+            except Exception as e:
+                tqdm.tqdm.write(f"Error processing class combo {class_combo} for dataset {ds_name}: {e}")
+                continue
 
         # Store our final information
         joblib.dump(overall_info, os.path.join(results_path, 'overall_info.joblib'))
