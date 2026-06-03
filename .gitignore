@@ -232,5 +232,7 @@ processed_data/**
 !processed_data/.gitkeep
 models/**
 !models/.gitkeep
+experiments/**
+!experiments/.gitkeep
 
 scripts/debug_testing.py
