@@ -11,6 +11,8 @@ def clear_folders():
     # Clearing the contents of the target folders
     for folder in [configs.folders.models, configs.folders.figures, configs.folders.processed_data, configs.folders.results, configs.folders.optimisations]:
         for filename in os.listdir(folder):
+            if filename == ".gitkeep":
+                continue
             file_path = os.path.join(folder, filename)
             try:
                 if os.path.isfile(file_path) or os.path.islink(file_path):
