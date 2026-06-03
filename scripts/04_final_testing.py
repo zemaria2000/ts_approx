@@ -5,9 +5,9 @@
 import numpy as np
 import pandas as pd
 import os
-from keras import callbacks
+from keras import callbacks, models
 import yaml
-from ts_approx.utils import load_configs, identify_boundary_samples
+from ts_approx.utils import load_configs, encode_data, decode_data
 from ts_approx.plotting import Plots
 from sktime.classification.kernel_based import RocketClassifier
 from sklearn.model_selection import StratifiedKFold, train_test_split
@@ -31,6 +31,7 @@ CONFIGS = load_configs()
 with open(os.path.join(CONFIGS.folders.processed_data, 'datasets_to_use.yaml'), 'r') as f:
     ds_list = yaml.safe_load(f)
 
+ds_list = ['CBF']
 
 if __name__ == '__main__':
 
@@ -40,8 +41,10 @@ if __name__ == '__main__':
 
         results_path = os.path.join(CONFIGS.folders.results, 'tests', ds_name.lower())
         fig_path = os.path.join(CONFIGS.folders.figures, 'tests', ds_name.lower())
+        models_path = os.path.join(CONFIGS.folders.models, 'tests', ds_name.lower())
         os.makedirs(results_path, exist_ok = True)
         os.makedirs(fig_path, exist_ok = True)
+        os.makedirs(models_path, exist_ok = True)
 
         ################################################################
         ####################### LOAD HYPERPARAMS #######################
@@ -63,6 +66,8 @@ if __name__ == '__main__':
 
         bb_model = RocketClassifier(rocket_transform = 'minirocket', random_state = int(CONFIGS.general_configs.seed))
         bb_model.fit(data, labels)
+        # Store the bb_model
+        joblib.dump(bb_model, os.path.join(models_path, 'bb_model.joblib'))
 
         tqdm.tqdm.write(f'Black-box model has been successfully fitted to the data. Performance on dataset (MCC): {MCC(labels, bb_model.predict(data)):.4f}')
 
@@ -84,42 +89,24 @@ if __name__ == '__main__':
         dr_model, encoder, decoder, history = ess_sampler.fit_dr_approach(dr_kwargs = ae_hyperparams, fit_kwargs = fit_kwargs)
         print(f'\nDR model has been successfully fitted to the data. Final train loss: {history.history["loss"][-1]:.4f}, final val loss: {history.history["val_loss"][-1]:.4f}')
         print()
-
-        # Plot history
-        fig, ax = plt.subplots(figsize = (8, 6))
-        ax.plot(history.history['loss'], label = 'Train Loss', color = plots.palettes.custom_palette[0])
-        ax.plot(history.history['val_loss'], label = 'Val Loss', color = plots.palettes.custom_palette[2])
-        ax.set_title('Training History')
-        ax.set_xlabel('Epochs')
-        ax.set_ylabel('Loss')
-        ax.legend()
-        fig.savefig(os.path.join(fig_path, f'training_history.pdf'), dpi = 300)
-
-        # Plot reconstruction quality
-        test_reconstructions = dr_model.predict(data)
-        # Choose 3 random samples from the test set
-        random_indices = np.random.choice(data.shape[0], size = 3, replace = False)
-        fig, axes = plt.subplots(ncols = 3, figsize = (15, 5))
-        for i, idx in enumerate(random_indices):
-            axes[i].plot(data[idx], label = 'Original', color = plots.palettes.custom_palette[0])
-            axes[i].plot(test_reconstructions[idx], label = 'Reconstruction', color = plots.palettes.custom_palette[2])
-            axes[i].set_title(f'Sample {idx} - Class {labels[idx]}')
-            axes[i].legend()
-            axes[i].set_xlabel('Time Steps')
-            axes[i].set_ylabel('Value')
-        plt.tight_layout()
-        fig.savefig(os.path.join(fig_path, f'ae_reconstruction_quality.pdf'), dpi = 300)
+        # Store the dr_model (we can later extract once again the decoder/encoder by doing dr_model.get_layer('encoder') or dr_model.get_layer('decoder'))
+        models.save_model(dr_model, os.path.join(models_path, 'dr_model.keras'))
+        np.save(os.path.join(results_path, 'dr_history.npy'), np.vstack((history.history['loss'], history.history['val_loss'])))
 
         tqdm.tqdm.write(f"Autoencoder has been successfully fitted to the data.")
         
         # Create the synthetic dataset
         synth_encodedX, synthY, init_indices = ess_sampler.generate_synth_dataset(
                                                         seed = int(CONFIGS.general_configs.seed),
-                                                        n_samples = 20000,
-                                                        n_original_samples = 20
+                                                        # n_samples = int(CONFIGS.latent_space_synth_ds_sizes[ae_hyperparams.latent_dim]),
+                                                        n_samples = 5000,
+                                                        n_original_samples = CONFIGS.latent_space_synth_ds_sizes.n_background_samples
                                                         )
-        synthX = ess_sampler.decode_data(synth_encodedX)
-        np.save(os.path.join(results_path, 'synthetic_dataset.npy'), synthX)
+        synthX = decode_data(decoder, synth_encodedX)
+        np.savez(os.path.join(results_path, 'synthetic_dataset.npz'),
+                 synth_encodedX = synth_encodedX,
+                 synthX = synthX,
+                 synthY = synthY)
 
         # Max and min values for plotting purposes
         synth_max = np.max(synthX)
@@ -127,60 +114,27 @@ if __name__ == '__main__':
 
         tqdm.tqdm.write(f"Synthetic dataset has been successfully generated. Synth data shape: {synthX.shape}, Synth labels shape: {synthY.shape}, Class distribution: {np.bincount(synthY)}")
 
-        # Visual representation of the encoded space
-        encodedX = encoder.predict(data)
-        if ae_hyperparams.latent_dim == 2:
-            fig, axes = plt.subplots(ncols = 2, figsize = (16, 5))
-            # 1. Original samples in the encoded space
-            sns.scatterplot(x = encodedX[:, 0], y = encodedX[:, 1], hue = labels, palette = plots.palettes.custom_palette, alpha = 0.6, ax = axes[0])
-            axes[0].set_xlabel('Latent Dim. 1')
-            axes[0].set_ylabel('Latent Dim. 2')
-            axes[0].legend()
-            axes[0].set_title('Original Training Samples in Encoded Space')
-            # 2. Synthetic samples in the encoded space
-            sns.scatterplot(x = synth_encodedX[:, 0], y = synth_encodedX[:, 1], hue = synthY, palette = plots.palettes.custom_palette, alpha = 0.6, ax = axes[1])
-            axes[1].set_xlabel('Latent Dim. 1')
-            axes[1].set_ylabel('Latent Dim. 2')
-            axes[1].legend()
-            axes[1].set_title('Synthetic Samples in Encoded Space')
-            plt.tight_layout()
+        # # Visual representation of the encoded space
+        encodedX = encode_data(encoder, data)
 
-            fig.savefig(os.path.join(fig_path, f'ae_encoded_space.pdf'), dpi = 300)
-        
 
         ################################################################
         ################## 4. IDENTIFY SAMPLE GROUPS ###################
         ################################################################     
 
-        synth_boundary_samples_idx, synth_remaining_samples_idx, synth_ds_info = identify_boundary_samples(
+        synth_boundary_samples_idx, synth_remaining_samples_idx, synth_ds_info, knn_model_synth = identify_boundary_samples(
                                                                                         encoded_X = synth_encodedX, 
                                                                                         labels = synthY, 
                                                                                         min_proportion = float(CONFIGS.grouping_configs.min_proportion),
                                                                                         knn_kwargs = explanation_hyperparams.knn_hyperparams, 
                                                                                         )
+        np.savez(os.path.join(results_path, 'synth_boundary_samples_info.npz'),
+                    boundary_samples_idx = synth_boundary_samples_idx,
+                    remaining_samples_idx = synth_remaining_samples_idx,
+                    )
+        # Store the knn model for later use
+        joblib.dump(knn_model_synth, os.path.join(models_path, 'knn_model_synth.joblib'))
         
-        if ae_hyperparams.latent_dim == 2:
-
-            fig, ax = plt.subplots(figsize = (10, 6))
-            # Boundary samples
-            sns.scatterplot(x = synth_encodedX[synth_boundary_samples_idx, 0], y = synth_encodedX[synth_boundary_samples_idx, 1], hue = synthY[synth_boundary_samples_idx], 
-                            # label = 'Synthetic Samples', 
-                            marker = 'o', 
-                            s = 50, 
-                            palette = [plots.palettes.custom_palette[i] for i in np.unique(labels[init_indices])],
-                            ax = ax)
-            # All other samples
-            sns.scatterplot(x = synth_encodedX[synth_remaining_samples_idx, 0], y = synth_encodedX[synth_remaining_samples_idx, 1], hue = synthY[synth_remaining_samples_idx], 
-                            # label = 'Synthetic Samples', 
-                            marker = 'o', 
-                            s = 10, 
-                            palette = [plots.palettes.custom_palette[i] for i in np.unique(labels[init_indices])], 
-                            alpha = 0.5,
-                            ax = ax)
-            ax.set_xlabel('Latent Dim 1')
-            ax.set_ylabel('Latent Dim 2')
-            fig.savefig(os.path.join(fig_path, f'boundary_samples.pdf'), dpi = 300)
-
         tqdm.tqdm.write("Synthetic sample generation has succesffuly finished")
 
 
@@ -196,6 +150,7 @@ if __name__ == '__main__':
                 continue
 
             class_combo = tuple(int(x) for x in class_combo)
+            class_combo = str(class_combo)
             overall_info[class_combo] = Munch()
 
             # Retrieve combo samples
@@ -260,39 +215,6 @@ if __name__ == '__main__':
                 y_bins = y_bins
             )
 
-            # 8. Plotting the different groups with their corresponding splines
-            bin_centers = 0.5 * (y_bins[:-1] + y_bins[1:])
-            fig, ax = plt.subplots(nrows = len(np.unique(final_corrected_groups)), figsize = (10, 3*len(np.unique(final_corrected_groups))), sharey = True)
-            for label in np.unique(final_corrected_groups):
-                # Retrieve samples + spline predictions
-                group_samples = combo_samples[final_corrected_groups == label]
-                # Plot each sample
-                for i, sample in enumerate(group_samples):
-                    try:
-                        ax[label].plot(sample, color = plots.palettes.blue_palette[i%8], alpha = 0.5)
-                    except:
-                        ax.plot(sample, color = plots.palettes.blue_palette[i%8], alpha = 0.5)
-                # Plot now the corresponding base path
-                base_path = final_top_paths[label]
-                discrete_path = np.clip(base_path, 0, len(bin_centers) - 1)
-                real_path = bin_centers[discrete_path]
-                try:
-                    ax[label].plot(real_path, color = 'red', linewidth = 1, label = 'Base Path')
-                except:
-                    ax.plot(real_path, color = 'red', linewidth = 1, label = 'Base Path')
-                try: 
-                    ax[label].set_title(f'Group {label} - Class Combo {class_combo}')
-                    ax[label].legend()
-                    # NOTE: This way, we can more clearly see the different groups and their corresponding base paths across classes
-                    ax[label].set_ylim([synth_min - 0.1*(synth_max - synth_min), synth_max + 0.1*(synth_max - synth_min)])
-                except:
-                    ax.set_title(f'Group {label} - Class Combo {class_combo}')
-                    ax.legend()
-                    ax.set_ylim([synth_min - 0.1*(synth_max - synth_min), synth_max + 0.1*(synth_max - synth_min)])
-                
-            plt.tight_layout()
-            fig.savefig(os.path.join(fig_path, f'synth_class_combo_{class_combo}_groups.pdf'), dpi = 300)
-
         tqdm.tqdm.write("Explanation module has successfully finished for the synthetic data. Now applying the gathered information to the original data...")
 
         ################################################################
@@ -302,13 +224,14 @@ if __name__ == '__main__':
         # NOTE: finally, we apply the group information that we gathered from the synthetic data to the original data, trying to see if we can assign real samples to the different groups that we have created. For this, we can follow many of the steps from the synthetic data generation process!
 
         # 1. Encode the original data
-        original_boundary_samples_idx, original_remaining_samples_idx, original_ds_info = identify_boundary_samples(
+        original_boundary_samples_idx, original_remaining_samples_idx, original_ds_info, knn_model_real = identify_boundary_samples(
                                                                                     encoded_X = encodedX, 
                                                                                     labels = labels, 
                                                                                     min_proportion = float(CONFIGS.grouping_configs.min_proportion),
                                                                                     knn_kwargs = explanation_hyperparams.knn_hyperparams, 
                                                                                     )
-        
+        joblib.dump(knn_model_real, os.path.join(models_path, 'knn_model_real.joblib'))
+
         for class_combo, info in original_ds_info.items():
 
             try:
@@ -316,6 +239,7 @@ if __name__ == '__main__':
                     continue
 
                 class_combo = tuple(int(x) for x in class_combo)
+                class_combo = str(class_combo)
 
                 # 2. Extract the relevant information
                 # for the real data
@@ -347,31 +271,11 @@ if __name__ == '__main__':
                     sample_distances = distances
                 )
 
-                # 6. Plotting the different groups with their corresponding base paths
-                fig, ax = plt.subplots(nrows = len(np.unique(overall_info[class_combo].group_labels)), figsize = (10, 3*len(np.unique(overall_info[class_combo].group_labels))), sharey = True)
-                for label in np.unique(overall_info[class_combo].group_labels):
-                    # Retrieve samples + spline predictions
-                    group_samples = combo_real_samples[groups == label]
-                    # Plot each sample
-                    for i, sample in enumerate(group_samples):
-                        try:
-                            ax[label].plot(sample, color = plots.palettes.blue_palette[i%8], alpha = 0.5)
-                        except:
-                            ax.plot(sample, color = plots.palettes.blue_palette[i%8], alpha = 0.5)
-                    try:
-                        ax[label].set_title(f'Group {label} - Class Combo {class_combo} - No. Samples: {group_samples.shape[0]}')
-                        ax[label].legend()
-                        ax[label].set_ylim([real_min - 0.1*(real_max - real_min), real_max + 0.1*(real_max - real_min)])
-                    except:
-                        ax.set_title(f'Group {label} - Class Combo {class_combo} - No. Samples: {group_samples.shape[0]}')
-                        ax.legend()
-                        ax.set_ylim([real_min - 0.1*(real_max - real_min), real_max + 0.1*(real_max - real_min)])
-                plt.tight_layout()
-                fig.savefig(os.path.join(fig_path, f'real_data_combo_{class_combo}_groups.pdf'), dpi = 300)
-            
             except Exception as e:
                 tqdm.tqdm.write(f"Error processing class combo {class_combo} for dataset {ds_name}: {e}")
                 continue
 
         # Store our final information
         joblib.dump(overall_info, os.path.join(results_path, 'overall_info.joblib'))
+
+        tqdm.tqdm.write(f"Final testing for dataset {ds_name} has successfully finished. All the relevant information has been stored for later analysis and plotting.")
