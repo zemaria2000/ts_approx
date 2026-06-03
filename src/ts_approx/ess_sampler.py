@@ -11,7 +11,7 @@ from ess.utils import calculate_grid_coverage
 from ess.ess import ess, esa
 from sklearn.neighbors import KNeighborsClassifier as KNN
 from collections import Counter
-from ts_approx.utils import load_configs
+from ts_approx.utils import load_configs, encode_data, decode_data
 
 class ESSSampler:
 
@@ -147,9 +147,9 @@ class ESSSampler:
 
         # Encode the original data
         if X is None:
-            encoded_X = self.encode_data()
+            encoded_X = encode_data(self.encoder, self.X)
         else:
-            encoded_X = self.encode_data(X)
+            encoded_X = encode_data(self.encoder, X)
 
         # Choosing a set of original samples
         init_indices = rng.choice(int(encoded_X.shape[0]), size = int(n_original_samples), replace = False)
@@ -165,7 +165,7 @@ class ESSSampler:
             nn_instance = sampler)
         
         # Labelling with our black-box model
-        self.synth_labels = self.bb_model.predict(self.decode_data(self.encoded_synth_samples))
+        self.synth_labels = self.bb_model.predict(decode_data(self.decoder, self.encoded_synth_samples))
 
         return self.encoded_synth_samples, self.synth_labels, init_indices
 
