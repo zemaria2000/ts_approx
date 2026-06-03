@@ -147,7 +147,6 @@ def identify_boundary_samples(
         dataset_info[class_combo]['count'] = class_counts[class_combo]
         aux_array = np.zeros(len(np.unique(labels)), dtype = int)
         aux_array[list(class_combo)] = 1
-        print(list(class_combo))
         # Find the indexes of the samples where the classes are like this
         indexes = []
         for i, prob in enumerate(probs_aux):
