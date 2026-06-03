@@ -154,8 +154,12 @@ class OptimiseModel:
 
         # 3. Top path selection hyperparams
         # NOTE: I'll keep for now the number of viterbi paths and prob_threshold as fixed params... Not that relevant
+        # n_viterbi_paths = trial.suggest_categorical('n_viterbi_paths', [5, 10, 20, 50])
+        n_viterbi_paths = 20
         w_dist_top_path = trial.suggest_float('w_dist_top_path', 0.2, 0.8, step = 0.1)
-        top_path_params = dict(w_dist = w_dist_top_path)
+        penalty = trial.suggest_categorical('penalty', [0.1, 0.25, 0.5, 1.0, 2.0, 5.0])
+        top_path_metric = trial.suggest_categorical('top_path_metric', ['euclidean', 'manhattan', 'hamming'])
+        top_path_params = dict(w_dist = w_dist_top_path, n_viterbi_paths = n_viterbi_paths, penalty = penalty, metric = top_path_metric)
 
         # 4. Sample grouping
         group_metric = trial.suggest_categorical('group_metric', ['euclidean', 'manhattan', 'hamming'])
@@ -209,17 +213,19 @@ class OptimiseModel:
                     y_grid = discrete_params['y_grid'])
                 
                 # 3. Top path selection
-                top_paths, _, top_probs = top_k_viterbi_paths(
+                top_paths, top_log_probs = diverse_viterbi_paths(
                     initial_probs = init_synth_transition_probs, 
                     transition_probs = synth_transition_probs, 
+                    n_paths = top_path_params['n_viterbi_paths'],
                     eps = float(self.configs.general_configs.eps), 
-                    k_final = self.configs.explanation_configs.path_selection.n_viterbi_paths, 
-                    prob_threshold = self.configs.explanation_configs.path_selection.prob_threshold
+                    penalty = top_path_params['penalty'], 
+                    show_progress = False
                     )                 
-                top_diverse_paths = select_n_diverse_paths(
+                top_diverse_paths = select_n_diverse_paths_greedy(
                     paths = top_paths, 
-                    probs = top_probs,
+                    log_probs = top_log_probs,
                     w_dist = top_path_params['w_dist'], 
+                    metric = top_path_params['metric']
                     )
 
                 # Auxiliary steps - create chain encoding of the top paths + all samples
@@ -279,7 +285,7 @@ class OptimiseModel:
         self.study.optimize(self.objective, 
                             n_trials = kwargs.get('n_trials', 200),
                             n_jobs = 1, 
-                            callbacks = [EarlyStoppingCallback(patience = 20)])
+                            callbacks = [EarlyStoppingCallback(patience = 50)])
 
 
     def store_opt_results(self, opt_name: str = None, store_params: bool = True):
@@ -321,12 +327,16 @@ class OptimiseModel:
                 n_neighbors = self.study.best_trial.params['n_neighbors'],
                 metric = self.study.best_trial.params['knn_metric']
             )
-            store_hyperparams.hyperparams.disretization = dict(
+            store_hyperparams.hyperparams.discretization = dict(
                 y_grid = self.study.best_trial.params['y_grid'],
                 chain_code_deg = self.study.best_trial.params['chain_code_deg']
             )
             store_hyperparams.hyperparams.path_selection = dict(
-                w_dist = self.study.best_trial.params['w_dist_top_path']
+                w_dist = self.study.best_trial.params['w_dist_top_path'],
+                # n_viterbi_paths = self.study.best_trial.params['n_viterbi_paths'],
+                n_viterbi_paths = 20,
+                penalty = self.study.best_trial.params['penalty'],
+                metric = self.study.best_trial.params['top_path_metric']
             )
             store_hyperparams.hyperparams.grouping = dict(
                 metric = self.study.best_trial.params['group_metric'],
