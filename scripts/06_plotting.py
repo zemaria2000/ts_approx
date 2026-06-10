@@ -15,14 +15,24 @@ from ts_approx.utils import load_configs, load_ae_hyperparams, load_explanation_
 from munch import Munch
 import joblib
 from keras.models import load_model
+import argparse
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("-d", "--dataset", help = "Whether to use a specific dataset or all", default = 'all')
+    return parser.parse_args()
 
 CONFIGS = load_configs()
-
 # loading the datasets list
 with open(os.path.join(CONFIGS.folders.processed_data, 'datasets_to_use.yaml'), 'r') as f:
     ds_list = yaml.safe_load(f)
+args = parse_args()
 
-ds_list = ['cbf']
+if args.dataset != 'all':
+    if args.dataset in ds_list:
+        ds_list = [args.dataset]
+    else:
+        raise ValueError(f"Dataset {args.dataset} not found in the list of datasets to use. Please check the name and try again.")
 
 if __name__ == '__main__':
 
@@ -51,6 +61,12 @@ if __name__ == '__main__':
         knn_model_real = joblib.load(os.path.join(CONFIGS.folders.models, 'tests', ds_name.lower(), 'knn_model_real.joblib'))
         autoencoder = load_model(os.path.join(CONFIGS.folders.models, 'tests', ds_name.lower(), 'dr_model.keras'))
         history = np.load(os.path.join(CONFIGS.folders.results, 'tests', ds_name.lower(), 'dr_history.npy'))
+
+        # Spline information
+        try:
+            spline_info = joblib.load(os.path.join(CONFIGS.folders.results, 'tests', ds_name.lower(), 'spline_info.joblib'))
+        except:
+            spline_info = None
 
 
         ###################################################################
@@ -166,29 +182,39 @@ if __name__ == '__main__':
             for label in np.unique(synth_combo_group_labels):
                 # Retrieve samples + spline predictions
                 group_samples = synth_combo_samples[synth_combo_group_labels == label]
+                # NOTE: only plotting a max number of samples for visualisation purposes... otherwise it would just overcrowd the graph and make it way to heavy!
+                if group_samples.shape[0] > 200:
+                    group_samples = group_samples[np.random.choice(group_samples.shape[0], size = 200, replace = False)]
                 # Plot each sample
                 for i, sample in enumerate(group_samples):
                     try:
                         ax[label].plot(sample, color = plots.palettes.blue_palette[i%8], alpha = 0.5)
                     except:
                         ax.plot(sample, color = plots.palettes.blue_palette[i%8], alpha = 0.5)
-                # Plot now the corresponding base path
-                base_path = base_paths[label]
-                discrete_path = np.clip(base_path, 0, len(bin_centers) - 1)
-                real_path = bin_centers[discrete_path]
-                try:
-                    ax[label].plot(real_path, color = 'red', linewidth = 1, label = 'Base Path')
-                except:
-                    ax.plot(real_path, color = 'red', linewidth = 1, label = 'Base Path')
-                try: 
-                    ax[label].set_title(f'Group {label} - Class Combo {class_combo}')
-                    ax[label].legend()
-                    # NOTE: This way, we can more clearly see the different groups and their corresponding base paths across classes
-                    ax[label].set_ylim([synth_min - 0.1*(synth_max - synth_min), synth_max + 0.1*(synth_max - synth_min)])
-                except:
-                    ax.set_title(f'Group {label} - Class Combo {class_combo}')
-                    ax.legend()
-                    ax.set_ylim([synth_min - 0.1*(synth_max - synth_min), synth_max + 0.1*(synth_max - synth_min)])
+                
+                # # Plot now the corresponding base path
+                # base_path = base_paths[label]
+                # discrete_path = np.clip(base_path, 0, len(bin_centers) - 1)
+                # real_path = bin_centers[discrete_path]
+
+                # Plot now the corresponding spline path
+                if spline_info is not None:
+                    spline = spline_info[class_combo][label].spline_segment
+                    preds = spline.predict()
+                    try:
+                        ax[label].plot(preds, color = 'red', linewidth = 1, label = 'Spline approx.')
+                    except:
+                        ax.plot(preds, color = 'red', linewidth = 1, label = 'Spline approx.')
+                    try: 
+                        ax[label].set_title(f'Group {label} - Class Combo {class_combo}')
+                        ax[label].legend()
+                        # NOTE: This way, we can more clearly see the different groups and their corresponding base paths across classes
+                        ax[label].set_ylim([synth_min - 0.1*(synth_max - synth_min), synth_max + 0.1*(synth_max - synth_min)])
+                    except:
+                        ax.set_title(f'Group {label} - Class Combo {class_combo}')
+                        ax.legend()
+                        ax.set_ylim([synth_min - 0.1*(synth_max - synth_min), synth_max + 0.1*(synth_max - synth_min)])
+
             plt.tight_layout()     
             fig.savefig(os.path.join(fig_path, f'synthetic_data_grouping_class_combo_{class_combo}.pdf'), dpi = 300)    
 
@@ -205,21 +231,29 @@ if __name__ == '__main__':
                             ax[label].plot(sample, color = plots.palettes.blue_palette[i%8], alpha = 0.5)
                         except:
                             ax.plot(sample, color = plots.palettes.blue_palette[i%8], alpha = 0.5)
-                # Plot now the corresponding base path
-                base_path = base_paths[label]
-                discrete_path = np.clip(base_path, 0, len(bin_centers) - 1)
-                real_path = bin_centers[discrete_path]
-                try:
-                    ax[label].plot(real_path, color = 'red', linewidth = 1, label = 'Base Path')
-                except:
-                    ax.plot(real_path, color = 'red', linewidth = 1, label = 'Base Path')
-                    try:
-                        ax[label].set_title(f'Group {label} - Class Combo {class_combo} - No. Samples: {group_samples.shape[0]}')
-                        ax[label].legend()
-                        ax[label].set_ylim([real_min - 0.1*(real_max - real_min), real_max + 0.1*(real_max - real_min)])
-                    except:
-                        ax.set_title(f'Group {label} - Class Combo {class_combo} - No. Samples: {group_samples.shape[0]}')
-                        ax.legend()
-                        ax.set_ylim([real_min - 0.1*(real_max - real_min), real_max + 0.1*(real_max - real_min)])
+                    
+                    # # Plot now the corresponding base path
+                    # base_path = base_paths[label]
+                    # discrete_path = np.clip(base_path, 0, len(bin_centers) - 1)
+                    # real_path = bin_centers[discrete_path]
+
+                    # Plot now the corresponding spline path
+                    if spline_info is not None:
+                        spline = spline_info[class_combo][label].spline_segment
+                        preds = spline.predict()
+                        try:
+                            ax[label].plot(preds, color = 'red', linewidth = 1, label = 'Spline approx.')
+                        except:
+                            ax.plot(preds, color = 'red', linewidth = 1, label = 'Spline approx.')
+                        try: 
+                            ax[label].set_title(f'Group {label} - Class Combo {class_combo}')
+                            ax[label].legend()
+                            # NOTE: This way, we can more clearly see the different groups and their corresponding base paths across classes
+                            ax[label].set_ylim([synth_min - 0.1*(synth_max - synth_min), synth_max + 0.1*(synth_max - synth_min)])
+                        except:
+                            ax.set_title(f'Group {label} - Class Combo {class_combo}')
+                            ax.legend()
+                            ax.set_ylim([synth_min - 0.1*(synth_max - synth_min), synth_max + 0.1*(synth_max - synth_min)])
+                
                 plt.tight_layout()
                 fig.savefig(os.path.join(fig_path, f'real_data_grouping_class_combo_{class_combo}.pdf'), dpi = 300)
