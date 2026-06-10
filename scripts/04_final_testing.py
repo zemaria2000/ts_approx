@@ -24,14 +24,25 @@ from ts_approx.utils import load_configs, load_ae_hyperparams, load_explanation_
 from ts_approx.explanation_module import *
 from munch import Munch
 import joblib
+import argparse
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("-d", "--dataset", help = "Whether to use a specific dataset or all", default = 'all')
+    return parser.parse_args()
 
 CONFIGS = load_configs()
-
 # loading the datasets list
 with open(os.path.join(CONFIGS.folders.processed_data, 'datasets_to_use.yaml'), 'r') as f:
     ds_list = yaml.safe_load(f)
+args = parse_args()
 
-ds_list = ['CBF']
+if args.dataset != 'all':
+    if args.dataset in ds_list:
+        ds_list = [args.dataset]
+    else:
+        raise ValueError(f"Dataset {args.dataset} not found in the list of datasets to use. Please check the name and try again.")
+        
 
 if __name__ == '__main__':
 
@@ -98,9 +109,8 @@ if __name__ == '__main__':
         # Create the synthetic dataset
         synth_encodedX, synthY, init_indices = ess_sampler.generate_synth_dataset(
                                                         seed = int(CONFIGS.general_configs.seed),
-                                                        # n_samples = int(CONFIGS.latent_space_synth_ds_sizes[ae_hyperparams.latent_dim]),
-                                                        n_samples = 5000,
-                                                        n_original_samples = CONFIGS.latent_space_synth_ds_sizes.n_background_samples
+                                                        n_samples = int(CONFIGS.latent_space_synth_ds_sizes[ae_hyperparams.latent_dim]),
+                                                        n_original_samples = int(CONFIGS.latent_space_synth_ds_sizes.n_background_samples)
                                                         )
         synthX = decode_data(decoder, synth_encodedX)
         np.savez(os.path.join(results_path, 'synthetic_dataset.npz'),
