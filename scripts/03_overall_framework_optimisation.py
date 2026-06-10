@@ -21,7 +21,7 @@ from sklearn.preprocessing import LabelEncoder
 import optuna
 optuna.logging.set_verbosity(optuna.logging.INFO)
 from ts_approx import ess_sampler
-from ts_approx.utils import load_configs, make_serializable, identify_boundary_samples, load_processed_data
+from ts_approx.utils import load_configs, make_serializable, load_processed_data
 from ts_approx.nn import build_sparse_ae
 from keras import callbacks
 import keras
@@ -30,9 +30,15 @@ from ts_approx.ess_sampler import ESSSampler
 from sktime.classification.kernel_based import RocketClassifier
 from ts_approx.explanation_module import *
 from sklearn.metrics import silhouette_score
-
+import argparse
 import warnings
 warnings.filterwarnings("ignore", module="sklearn")
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("-d", "--dataset", help = "Whether to use a specific dataset or all", default = 'all')
+    return parser.parse_args()
 
 # Early stopping callback for optuna studies
 class EarlyStoppingCallback:
@@ -85,6 +91,7 @@ class OptimiseModel:
         self.alpha = alpha
 
         # Load our data
+        # NOTE: USAR TODOS OS DADOS
         _, _, self.optX, self.optY, _, _ = load_processed_data(ds_name = self.ds_name, processed_data_path = self.configs.folders.processed_data)
 
         # Create our synthetic dataset using previously optimised information
@@ -123,8 +130,7 @@ class OptimiseModel:
                                                 fit_kwargs = fit_kwargs)
         
         # 3. Creating a latent space representation of our data through the optimised autoencoder
-        # n_synth_samples = int(self.configs.latent_space_synth_ds_sizes[hyperparams['latent_space']])
-        n_synth_samples = 1000
+        n_synth_samples = int(self.configs.latent_space_synth_ds_sizes[hyperparams['latent_dim']])
         n_back_samples = int(min(self.configs.latent_space_synth_ds_sizes.n_background_samples, self.optX.shape[0]))
 
         self.synth_encodedX, self.synthY, _ = sampler.generate_synth_dataset(
@@ -181,7 +187,7 @@ class OptimiseModel:
         try:
             
             # 1. KNN fitting to identify
-            _, _, synth_ds_info = identify_boundary_samples(
+            _, _, synth_ds_info, _ = identify_boundary_samples(
                 encoded_X = self.synth_encodedX,
                 labels = self.synthY,
                 min_proportion = float(self.configs.grouping_configs.min_proportion),
@@ -199,6 +205,11 @@ class OptimiseModel:
                 # overall_info[class_combo] = Munch()
                 combo_samples_idx = info['indexes']
                 combo_samples = self.synthX[combo_samples_idx]
+
+                if len(combo_samples) <= 2:
+                    loss = -1.0
+                    obj_value.append(loss)
+                    continue
 
                 # 2. Domain discretization
                 y_bins = create_position_grid(bounds = (np.min(combo_samples), np.max(combo_samples)),
@@ -260,7 +271,13 @@ class OptimiseModel:
                 corrected_groups = np.searchsorted(final_groups, corrected_groups)
 
                 #### LOSS FUNCTION COMPUTATION ###
-                loss = silhouette_score(X = synthX_position_grid, labels = corrected_groups, metric = sample_grouping_params['metric'])
+                if len(final_groups) <= 1:
+                    loss = 0.0    # NOTE: we penalize, but not that much, the solutions with only 1 group, since it is a valid solution and silhouette score cannot be computed
+                elif np.any(np.unique(corrected_groups, return_counts = True)[1] == 1):
+                    loss = -1.0   # NOTE: if we have groups with only 1 sample, we penalize a lot the solution, since it is not really a grouping + silhouette score cannot be computed
+                else:
+                    loss = silhouette_score(X = synthX_position_grid, labels = corrected_groups, metric = sample_grouping_params['metric'],
+                                            sample_size = min(5000, synthX_position_grid.shape[0]), random_state = int(self.configs.general_configs.seed))
                 obj_value.append(loss)
 
             return np.mean(obj_value)
@@ -355,12 +372,24 @@ class OptimiseModel:
 if __name__ == '__main__':
 
     configs = load_configs()
-
     # loading the datasets list
     with open(os.path.join(configs.folders.processed_data, 'datasets_to_use.yaml'), 'r') as f:
         ds_list = yaml.safe_load(f)
+    args = parse_args()
+
+    if args.dataset != 'all':
+        if args.dataset in ds_list:
+            ds_list = [args.dataset]
+        else:
+            raise ValueError(f"Dataset {args.dataset} not found in the list of datasets to use. Please check the name and try again.")
 
     for ds_name in tqdm.tqdm(ds_list):
+
+        # Check if we already have an optimisation for this dataset, and if so, skip it
+        opt_folder = os.path.join(configs.folders.optimisations, 'exp_module', ds_name.lower())
+        if os.path.exists(opt_folder):
+            tqdm.tqdm.write(f"Optimisation for dataset {ds_name} already exists, skipping...")
+            continue
 
         optimiser = OptimiseModel(dataset_name = ds_name)
         optimiser.run_optimisation(n_trials = configs.explainability_opt_configs.n_trials if hasattr(configs.explainability_opt_configs, 'n_trials') else 200)
