@@ -21,9 +21,16 @@ from keras import callbacks
 import keras
 import ast
 import tqdm
-
+import argparse
 import warnings
 warnings.filterwarnings("ignore", module="sklearn")
+
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("-d", "--dataset", help = "Whether to use a specific dataset or all", default = 'all')
+    return parser.parse_args()
 
 
 # Early stopping callback for optuna studies
@@ -247,11 +254,17 @@ class OptimiseModel:
 if __name__ == '__main__':
 
     configs = load_configs()
-
     # loading the datasets list
     with open(os.path.join(configs.folders.processed_data, 'datasets_to_use.yaml'), 'r') as f:
         ds_list = yaml.safe_load(f)
+    args = parse_args()
 
+    if args.dataset != 'all':
+        if args.dataset in ds_list:
+            ds_list = [args.dataset]
+        else:
+            raise ValueError(f"Dataset {args.dataset} not found in the list of datasets to use. Please check the name and try again.")
+    
     for ds_name in tqdm.tqdm(ds_list):
 
         optimiser = OptimiseModel(dataset_name = ds_name)
