@@ -219,16 +219,12 @@ __marimo__/
 # Some folders
 figures/**
 !figures/.gitkeep
-logs/**
-!logs/.gitkeep
+models/**
+!models/.gitkeep
 others/**
 !others/.gitkeep
-optimisations/**
-!optimisations/.gitkeep
-/configs.yaml
-results/**
-!results/.gitkeep
 processed_data/**
 !processed_data/.gitkeep
-
-scripts/debug_testing.py
+!processed_data/datasets_to_use.yaml
+results/**
+!results/.gitkeep
