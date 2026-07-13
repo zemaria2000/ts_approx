@@ -2,8 +2,6 @@
     First script, which will conduct pre-processing for all datasets, in a consistent way, and store the pre-processed datasets for later use. This ensures all datasets are pre-processed the exact same way.
 """
 
-import numpy as np
-import pandas as pd
 from ts_approx.utils import load_configs, load_df
 from ts_approx.preprocessing import preprocess
 import os

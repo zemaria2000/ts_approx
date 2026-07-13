@@ -8,11 +8,9 @@ import numpy as np
 import os
 import pandas as pd
 from datetime import datetime
-from sklearn.model_selection import train_test_split
 import yaml
 from munch import Munch
 from sklearn import metrics
-from sklearn.preprocessing import LabelEncoder
 import optuna
 optuna.logging.set_verbosity(optuna.logging.INFO)
 from ts_approx.utils import load_configs, make_serializable, load_processed_data
@@ -21,9 +19,17 @@ from keras import callbacks
 import keras
 import ast
 import tqdm
-
+import argparse
 import warnings
 warnings.filterwarnings("ignore", module="sklearn")
+import gc
+
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("-d", "--dataset", help = "Whether to use a specific dataset or all", default = 'all')
+    return parser.parse_args()
 
 
 # Early stopping callback for optuna studies
@@ -115,7 +121,7 @@ class OptimiseModel:
         # Activation function
         activation = trial.suggest_categorical("activation", ["relu", "leaky_relu", "elu", "tanh", "silu"])
         # Dropout
-        dropout_rate = trial.suggest_float("dropout_rate", 0.0, 0.3, step = 0.05)
+        dropout_rate = trial.suggest_float("dropout_rate", 0.1, 0.3, step = 0.05)
         # Regularisation
         l1_reg = trial.suggest_categorical("l1_reg", [1e-8, 1e-7, 1e-6, 1e-5, 1e-4, 1e-3])
         l2_reg = trial.suggest_categorical("l2_reg", [1e-8, 1e-7, 1e-6, 1e-5, 1e-4, 1e-3])
@@ -155,7 +161,7 @@ class OptimiseModel:
                       verbose = 1, 
                       validation_split = 0.1, 
                       callbacks = [callbacks.EarlyStopping(monitor = 'val_loss', 
-                                                           patience = int(self.configs.ae_opt_configs.patience) if hasattr(self.configs.ae_opt_configs, 'patience') else 1, 
+                                                           patience = int(self.configs.ae_opt_configs.patience) if hasattr(self.configs.ae_opt_configs, 'patience') else 10, 
                                                            restore_best_weights = True)])
             # Evaluating the predictions
             preds = model.predict(self.testX)
@@ -166,12 +172,16 @@ class OptimiseModel:
             del model
         except optuna.TrialPruned:
             del model
+            keras.backend.clear_session()
             raise
         except Exception as e:
             trial.set_user_attr("error", str(e))
             del model
+            keras.backend.clear_session()
             return -1e-8 if self.opt_direction == "maximize" else 1e8
 
+        keras.backend.clear_session()
+        
         return np.mean(score)
         
     def run_optimisation(self, **kwargs):
@@ -181,12 +191,12 @@ class OptimiseModel:
         
         self.study = optuna.create_study(direction = self.opt_direction, 
                                          sampler = optuna.samplers.TPESampler(seed = self.configs.general_configs.seed, warn_independent_sampling = False),
-                                         pruner = optuna.pruners.MedianPruner(n_startup_trials = 20, n_warmup_steps = 1, interval_steps = 5),
+                                         pruner = optuna.pruners.MedianPruner(n_startup_trials = 10, n_warmup_steps = 5, interval_steps = 10),
                                          load_if_exists = False)
         self.study.optimize(self.objective, 
-                            n_trials = kwargs.get('n_trials', 200),
+                            n_trials = kwargs.get('n_trials', 500),
                             n_jobs = 1, 
-                            callbacks = [EarlyStoppingCallback(patience = 20)])
+                            callbacks = [EarlyStoppingCallback(patience = 50)])
 
 
     def store_opt_results(self, opt_name: str = None, store_params: bool = True):
@@ -247,15 +257,32 @@ class OptimiseModel:
 if __name__ == '__main__':
 
     configs = load_configs()
-
     # loading the datasets list
     with open(os.path.join(configs.folders.processed_data, 'datasets_to_use.yaml'), 'r') as f:
         ds_list = yaml.safe_load(f)
+    args = parse_args()
 
+    if args.dataset != 'all':
+        if args.dataset in ds_list:
+            ds_list = [args.dataset]
+        else:
+            raise ValueError(f"Dataset {args.dataset} not found in the list of datasets to use. Please check the name and try again.")
+    
     for ds_name in tqdm.tqdm(ds_list):
+
+        # Check if we already have an optimisation for this dataset, and if so, skip it
+        opt_folder = os.path.join(configs.folders.optimisations, 'autoencoders', ds_name.lower())
+        if os.path.exists(opt_folder):
+            tqdm.tqdm.write(f"Optimisation for dataset {ds_name} already exists, skipping...")
+            continue
 
         optimiser = OptimiseModel(dataset_name = ds_name)
         optimiser.run_optimisation(n_trials = configs.ae_opt_configs.n_trials if hasattr(configs.ae_opt_configs, 'n_trials') else 200)
         optimiser.store_opt_results(opt_name = ds_name.lower(), store_params = True)
 
         tqdm.tqdm.write(f"\n\nFinished optimisation for dataset: {ds_name}. Best score: {optimiser.study.best_value} with hyperparams: {optimiser.study.best_trial.params}\n\n")
+
+        del optimiser
+        keras.backend.clear_session()
+        gc.collect()
+

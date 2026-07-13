@@ -2,17 +2,12 @@
     Based on the performance of the black-box classifier on the datasets, we should filter our target datasets for the experiments...
 """
 
-import numpy as np
 import pandas as pd
 import yaml
 from ts_approx.utils import load_configs, load_processed_data
-from sklearn.model_selection import train_test_split
-from sklearn.preprocessing import LabelEncoder
 from sklearn.metrics import matthews_corrcoef as MCC
 import tqdm
 import os
-from sktime.classification.kernel_based import RocketClassifier
-from copy import deepcopy
 from sktime.classification.kernel_based import RocketClassifier
 
 
@@ -21,7 +16,7 @@ def _load_ds_info():
     configs = load_configs()
 
     # Loading the df with information about the datasets
-    ds_info = pd.read_excel("D:/Datasets/TSC/DataSummary.xlsx")
+    ds_info = pd.read_excel("/c/users/testuser/Desktop/DataSummary.xlsx")   # NOTE: when working in the workstation
     # Processing the info df
     target_cols = ['Name', 'Train ', 'Test ', 'Class', 'Length']
     df = ds_info[target_cols]
@@ -83,6 +78,11 @@ def main():
     
     # Storing info about the datasets to be used + their performance
     ds_to_use = ds_info[filters]['Name'].tolist()
+    ds_to_use = [ds.lower() for ds in ds_to_use]
+
+    # Manual filtering of some additional datasets (that are throwing some problems in the experiments)
+    ds_to_use = [ds for ds in ds_to_use if ds not in ['meat', 'shapeletsim', 'trace', 'wine']]
+
     ds_info.to_csv(os.path.join(results_path, 'dataset_selection_info.csv'), index = False)
     with open(os.path.join(configs.folders.processed_data, 'datasets_to_use.yaml'), 'w') as f:
         yaml.dump(ds_to_use, f)

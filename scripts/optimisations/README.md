@@ -1,0 +1,2 @@
+* ```00_ae_optimisation.py```: optimises the sparse autoencoders to be able to reconstruct each individual dataset
+* ```01_overall_framework_optimisation.py```: will optimise the entire testing framework. Note that this script is only applied to the **Rocket Classifier**. Otherwise, it would take just too much time, and this way, we have an optimised set of hyperparameters for a good black-box model.
