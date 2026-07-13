@@ -3,12 +3,10 @@
 """
 
 import numpy as np
-import pandas as pd
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import LabelEncoder
 from ts_approx.utils import load_configs
 import os
-import joblib
 
 def z_normalize_per_series(X, eps=1e-8):
     """
@@ -57,7 +55,7 @@ def preprocess(data: np.ndarray, labels: np.ndarray,
                               testY = testY)
         return
     
-    return trainX, trainY, testX, testY
+    return data, labels, trainX, trainY, testX, testY
         
 
 

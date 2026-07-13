@@ -10,6 +10,27 @@ import keras
 import keras.backend as K
 from keras import layers, models, regularizers, callbacks, activations, optimizers, losses, initializers
 import tensorflow as tf
+from keras import ops
+
+@keras.saving.register_keras_serializable(package = "Latent_Boundary_Penalty")
+class LatentBoundaryPenalty(layers.Layer):
+    def __init__(self, lambda_weight = 0.1, **kwargs):
+        super().__init__(**kwargs)
+        self.lambda_weight = lambda_weight
+
+    def call(self, z):
+        # ops.relu works natively across JAX, PyTorch, and TensorFlow
+        penalty_below_zero = ops.relu(-z)
+        penalty_above_one = ops.relu(z - 1.0)
+        
+        # Calculate the mean penalty across the batch and the 5 dimensions
+        total_penalty = ops.mean(penalty_below_zero + penalty_above_one)
+        
+        # Dynamically add this penalty to the model's total loss
+        self.add_loss(self.lambda_weight * total_penalty)
+        
+        # Pass the latent vector through unchanged to the decoder
+        return z
 
 
 #####################################
@@ -102,6 +123,62 @@ def build_ae(
 ############# SPARSE AE #############
 #####################################
 
+# NOTE: function to build sparse AE if we want to use letant space boundary penalty instead of L1 regularisation in latent space
+
+# # This function should build either a normal or a sparse autoencoder
+# def build_sparse_ae(
+#         input_shape,
+#         hidden_layers: list = [64, 32],
+#         latent_dim: int = 8,
+#         activation: str = 'relu',
+#         l2_reg: float = 0.001,
+#         dropout_rate: float = 0.0,
+#         lr: float = 0.001,
+#         lambda_weight: float = 0.1,
+#         seed: int = 42,
+# ):
+
+#     keras.utils.set_random_seed(seed)
+
+#     # Kernel regularizer for Dense weights
+#     kernel_reg = None
+#     if l2_reg > 0:
+#         kernel_reg = regularizers.l2(l2_reg)
+
+#     # Encoder
+#     inputs = layers.Input(shape=input_shape, name='encoder_input')
+#     x = inputs
+#     for i, units in enumerate(hidden_layers):
+#         x = layers.Dense(units, activation=activation, kernel_initializer=initializers.HeNormal(), kernel_regularizer=kernel_reg, name=f'encoder_dense_{i}')(x)
+#         if dropout_rate > 0:
+#             x = layers.Dropout(dropout_rate, name=f'encoder_dropout_{i}')(x)
+#     latent_space = layers.Dense(latent_dim, activation='linear', kernel_initializer=initializers.GlorotUniform(), 
+#                                 name='latent_space')(x)
+#     latent_space = LatentBoundaryPenalty(lambda_weight = lambda_weight)(latent_space)  # Add the custom penalty layer
+#     encoder = models.Model(inputs=inputs, outputs=latent_space, name='encoder')
+
+#     # Decoder
+#     decoder_input = layers.Input(shape=(latent_dim,), name='decoder_input')
+#     x = decoder_input
+#     for i, units in enumerate(reversed(hidden_layers)):
+#         x = layers.Dense(units, activation=activation, kernel_initializer=initializers.HeNormal(), kernel_regularizer=kernel_reg, name=f'decoder_dense_{i}')(x)
+#     decoder_output = layers.Dense(input_shape[0], activation='linear', kernel_initializer=initializers.GlorotUniform(), name='decoder_output')(x)
+#     decoder = models.Model(inputs=decoder_input, outputs=decoder_output, name='decoder')
+
+#     # Autoencoder
+#     encoded = encoder(inputs)
+#     reconstructed = decoder(encoded)
+#     autoencoder = models.Model(inputs=inputs, outputs=reconstructed, name='sparse_autoencoder')
+
+#     autoencoder.compile(optimizer=optimizers.Adam(learning_rate=lr), loss=losses.Huber(delta = 1.0))
+
+#     autoencoder.summary()
+
+#     return autoencoder, encoder, decoder
+
+# NOTE: using L1 regularization in each layer means the autoencoder is adding a penalty to the loss function automatically!!!
+
+
 # This function should build either a normal or a sparse autoencoder
 def build_sparse_ae(
         input_shape,
@@ -161,8 +238,6 @@ def build_sparse_ae(
     autoencoder.summary()
 
     return autoencoder, encoder, decoder
-
-# NOTE: using L1 regularization in each layer means the autoencoder is adding a penalty to the loss function automatically!!!
 
 
 #########################################

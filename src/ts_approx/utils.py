@@ -5,8 +5,13 @@ import os
 import yaml
 from pathlib import Path
 import logging
-from sklearn.neighbors import KNeighborsClassifier as KNN
-from collections import Counter
+
+from sktime.classification.kernel_based import RocketClassifier
+from sktime.classification.interval_based import TimeSeriesForestClassifier
+from sklearn.linear_model import LogisticRegression
+from sklearn.naive_bayes import GaussianNB
+from sklearn.svm import SVC
+from sklearn.tree import DecisionTreeClassifier
 
 
 def load_configs():
@@ -58,6 +63,8 @@ def make_serializable(obj):
         return float(obj)
     elif isinstance(obj, (np.integer, np.int32, np.int64)):
         return int(obj)
+    elif isinstance(obj, np.ndarray):
+        return obj.tolist()
     elif isinstance(obj, np.bool_):
         return bool(obj)
     else:
@@ -97,82 +104,19 @@ def load_processed_data(ds_name: str, processed_data_path: str):
     testX, testY = data['testX'], data['testY']
     return original_data, labels, trainX, trainY, testX, testY
 
-##########################################################################################################################
-
-def identify_boundary_samples(
-                            encoded_X,
-                            labels,
-                            knn_kwargs: dict = None,
-                            min_proportion: float = 0.25):
-    """
-        Method to identify the boundary samples in the encoded synthetic dataset through KNN.
-        Args:
-            - encoded_X (np.ndarray): encoded training features matrix, of shape (n_samples, n_features)
-            - encoded_Y (np.ndarray): encoded training labels vector, of shape (n_samples, )
-            - knn_kwargs (dict): dictionary of keyword arguments to be passed to the KNN model
-            - min_proportion (float): minimum proportion of neighbours that should belong to a different class for a sample to be considered a boundary sample
-        Returns:
-            - boundary_samples_idx (np.ndarray): indices of the boundary samples in the encoded dataset
-            - remaining_samples_idx (np.ndarray): indices of the remaining samples in the encoded dataset
-            - dataset_info (dict): dictionary containing information about the distribution of classes in the neighbourhood of each sample. The keys are tuples with the class combinations, and the values are dictionaries with the count of samples for each combination and their corresponding indexes in the dataset
-    """
-
-    if knn_kwargs is None:
-        knn_kwargs = dict(n_neighbors = 5, metric = 'euclidean')
-    
-    # Fit the knn classifier
-    knn = KNN(**knn_kwargs)
-    knn.fit(encoded_X, labels)
-
-    # Get the probabilities of the neighbour classes for each sample
-    probs = knn.predict_proba(encoded_X)
-
-    # Obtain the number of samples (neighbour-wise) where at least min_proportion of the neighbours belong to a different class
-    n_supported_classes = np.sum(probs >= min_proportion, axis = 1)
-    boundary_mask = n_supported_classes >= 2
-    boundary_samples_idx = np.where(boundary_mask)[0]
-    remaining_samples_idx = np.where(~boundary_mask)[0]
-
-    # Additionally, I will also retrieve the "groups" of samples according to their classes
-    classes_per_row = [np.where(row > min_proportion)[0] for row in probs]
-    class_counts = Counter(tuple(idx) for idx in classes_per_row)
-    
-    # Retrieve all possible class combination in our data
-    all_class_combinations = list(class_counts.keys())
-    probs_aux = np.where(probs > min_proportion, 1, 0)
-    dataset_info = dict()
-    # Iterate to retrieve the indexes of samples for each class combo
-    for class_combo in all_class_combinations:
-        dataset_info[class_combo] = dict()
-        dataset_info[class_combo]['count'] = class_counts[class_combo]
-        aux_array = np.zeros(len(np.unique(labels)), dtype = int)
-        aux_array[list(class_combo)] = 1
-        print(list(class_combo))
-        # Find the indexes of the samples where the classes are like this
-        indexes = []
-        for i, prob in enumerate(probs_aux):
-            if np.array_equal(prob, aux_array):
-                indexes.append(i)
-        dataset_info[class_combo]['indexes'] = indexes
-
-    return boundary_samples_idx, remaining_samples_idx, dataset_info
-
-
-
-#########################################################################################
-
 # Load autoencoder optimised hyperparameters
 
-def load_ae_hyperparams(configs, ds_name: str):
+def load_ae_hyperparams(configs, ds_name: str, path = None):
     """
         Function that simply loads the hyperparameters for the optimised autoencoder
     """
-    path = os.path.join(configs.folders.optimisations, 'autoencoders', ds_name, 'hyperparams.yaml')
+    if path is None:
+        path = os.path.join(configs.folders.optimisations, 'autoencoders', ds_name, 'hyperparams.yaml')
 
     try:
         with open(path, 'r') as f:
             hyperparams = Munch.fromDict(yaml.safe_load(f)).hyperparams
-            batch_size = hyperparams.pop('batch_size', configs.encode_configs.dr_hyperparams['batch_size'])
+            batch_size = hyperparams.pop('batch_size', configs.encode_configs.fit_configs['batch_size'])
     # Otherwise, reset to default
     except:
         hyperparams = configs.encode_configs.dr_hyperparams
@@ -181,11 +125,12 @@ def load_ae_hyperparams(configs, ds_name: str):
     return hyperparams, batch_size
 
 
-def load_explanation_hyperparams(configs, ds_name: str):
+def load_explanation_hyperparams(configs, ds_name: str, path = None):
     """
         Function that simply loads the hyperparameters for the optimised explanation module
     """
-    path = os.path.join(configs.folders.optimisations, 'exp_module', ds_name, 'hyperparams.yaml')
+    if path is None:
+        path = os.path.join(configs.folders.optimisations, 'exp_module', ds_name, 'hyperparams.yaml')
 
     try:
         with open(path, 'r') as f:
@@ -199,3 +144,38 @@ def load_explanation_hyperparams(configs, ds_name: str):
         hyperparams.grouping = configs.explanation_configs.grouping
 
     return hyperparams
+
+
+def encode_data(encoder, X):
+    """
+        Function to encode the data using the encoder part of the autoencoder model
+    """
+    return encoder.predict(X)
+
+def decode_data(decoder, encoded_X):
+    """
+        Function to decode the data using the decoder part of the autoencoder model
+    """
+    return decoder.predict(encoded_X)
+
+def base_bb_models(seed: int = 42):
+    """
+        Function to return a list of base black-box models to be used in the experiments
+    """
+
+    # Black-box model list - configs
+    bb_models = {
+            'rocket': RocketClassifier(rocket_transform = 'minirocket',
+                                random_state = seed),
+            'stsf': TimeSeriesForestClassifier(random_state = seed),
+            'logreg': LogisticRegression(max_iter = 100,
+                                                    penalty = None,
+                                                    ),
+            'gaussian': GaussianNB(),
+            'dt': DecisionTreeClassifier(criterion = 'gini',
+                                                splitter = 'best',
+                                                max_depth = 3),
+            'svm': SVC(kernel = 'linear', gamma = 'auto')
+    }
+
+    return bb_models

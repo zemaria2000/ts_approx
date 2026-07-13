@@ -3,19 +3,15 @@
 """
 
 import numpy as np
-import pandas as pd
-import os
 from .nn import *
-from ess.nn import FaissFlatL2NN, FaissHNSWFlatNN
-from ess.utils import calculate_grid_coverage
-from ess.ess import ess, esa
-from sklearn.neighbors import KNeighborsClassifier as KNN
-from collections import Counter
-from ts_approx.utils import load_configs
+from ess.nn import FaissFlatL2NN
+from ess.ess import esa
+from ts_approx.utils import load_configs, encode_data
+from sklearn.preprocessing import MinMaxScaler
 
 class ESSSampler:
 
-    def __init__(self, X, y, bb_model, dr_model_name: str = 'ae', seed: int = 42):
+    def __init__(self, X, y, dr_model_name: str = 'sparse_ae', seed: int = 42):
         """
             Args:
                 - X (np.ndarray): original feature data
@@ -27,12 +23,11 @@ class ESSSampler:
         self.configs = load_configs()
         self.X = X
         self.y = y
-        self.bb_model = bb_model
         if dr_model_name.lower() not in ['ae', 'vae', 'gru_ae', 'sparse_ae']:
             raise ValueError("Invalid DR model. Options are ['ae', 'vae', 'gru_ae', 'sparse_ae']")
         self.dr_model_name = dr_model_name
         self.seed = seed
-
+    
     def _build_dr_method(self, dr_kwargs: dict):
         """
             Function to build the DR model
@@ -123,7 +118,7 @@ class ESSSampler:
         return self.decoder.predict(encoded_X)
 
 
-    def generate_synth_dataset(self,
+    def generate_synth_samples(self,
                                X = None, 
                                n_samples: int = 1000, 
                                n_original_samples: int = 20, 
@@ -147,28 +142,79 @@ class ESSSampler:
 
         # Encode the original data
         if X is None:
-            encoded_X = self.encode_data()
+            encoded_X = encode_data(self.encoder, self.X)
         else:
-            encoded_X = self.encode_data(X)
+            encoded_X = encode_data(self.encoder, X)
 
-        # Choosing a set of original samples
-        init_indices = rng.choice(int(encoded_X.shape[0]), size = int(n_original_samples), replace = False)
-        init_samples = encoded_X[init_indices]
+        # Local standardisation of the encoded data 
+        scaler = MinMaxScaler()
+        encoded_X_scaled = scaler.fit_transform(encoded_X)
 
         # Synthetic dataset generation
-        sampler = FaissFlatL2NN(dimension = encoded_X.shape[1], seed = seed)
-        feature_bounds = np.vstack((np.min(encoded_X, axis = 0), np.max(encoded_X, axis = 0))).T
+        sampler = FaissFlatL2NN(dimension = encoded_X_scaled.shape[1], seed = seed)
+        # Cleaning to avoid some outliers
+        feature_bounds = np.quantile(encoded_X_scaled, [0.01, 0.99], axis = 0).T
+
+        # Choosing a set of original samples
+        admissible_indices = np.where(np.all((encoded_X_scaled >= feature_bounds[:, 0]) & (encoded_X_scaled <= feature_bounds[:, 1]), axis = 1))[0]
+        selected_init_indices = rng.choice(admissible_indices, size=n_original_samples, replace=False)
+        init_samples_scaled = encoded_X_scaled[selected_init_indices]
+
         self.encoded_synth_samples = esa(
-            samples = init_samples,
+            samples = init_samples_scaled,
             bounds = feature_bounds,
             n = n_samples,
             nn_instance = sampler)
         
-        # Labelling with our black-box model
-        self.synth_labels = self.bb_model.predict(self.decode_data(self.encoded_synth_samples))
+        # Back to the original dimension
+        self.encoded_synth_samples = scaler.inverse_transform(self.encoded_synth_samples)
 
-        return self.encoded_synth_samples, self.synth_labels, init_indices
-
-
+        return self.encoded_synth_samples, selected_init_indices
 
 
+    # def generate_synth_dataset(self,
+    #                            X = None, 
+    #                            n_samples: int = 1000, 
+    #                            n_original_samples: int = 20, 
+    #                            seed: int = 42):
+    #     """
+    #         Auxiliary function that will allow us to generate a synthetic training dataset through ESS methodology
+    #         Args:
+    #             - X (np.ndarray): original feature data. If None, it will use the original data used for fitting the DR model
+    #             - decoder: decoder part of the DR model (to be used for decoding the data)
+    #             - n_samples (int): number of samples to be generated for the synthetic dataset
+    #             - n_original_samples (int): number of original samples to be used for the ESS generation (we will sample these from the original training set)
+    #             - seed (int): random seed for reproducibility
+    #         Returns:
+    #             - synth_samples (np.ndarray): synthetic samples generated through ESS, in the encoded space
+    #             - synth_labels (np.ndarray): labels of the synthetic samples, obtained by labelling them through the black-box model after decoding them back to the original feature space
+    #             - init_indices (np.ndarray): indices of the original samples used for the ESS generation (these are indices of the original training set, not of the encoded one)
+    #     """
+        
+    #     # Random number generator for reproducibility
+    #     rng = np.random.default_rng(seed)
+
+    #     # Encode the original data
+    #     if X is None:
+    #         encoded_X = encode_data(self.encoder, self.X)
+    #     else:
+    #         encoded_X = encode_data(self.encoder, X)
+
+    #     # Choosing a set of original samples
+    #     init_indices = rng.choice(int(encoded_X.shape[0]), size = int(n_original_samples), replace = False)
+    #     init_samples = encoded_X[init_indices]
+
+    #     # Synthetic dataset generation
+    #     sampler = FaissFlatL2NN(dimension = encoded_X.shape[1], seed = seed)
+    #     feature_bounds = np.vstack((np.min(encoded_X, axis = 0), np.max(encoded_X, axis = 0))).T
+    #     # feature_bounds = np.quantile(encoded_X, [0.01, 0.99], axis = 0).T
+    #     self.encoded_synth_samples = esa(
+    #         samples = init_samples,
+    #         bounds = feature_bounds,
+    #         n = n_samples,
+    #         nn_instance = sampler)
+        
+    #     # Labelling with our black-box model
+    #     self.synth_labels = self.bb_model.predict(decode_data(self.decoder, self.encoded_synth_samples))
+
+    #     return self.encoded_synth_samples, self.synth_labels, init_indices

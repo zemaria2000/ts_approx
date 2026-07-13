@@ -3,11 +3,7 @@
 """
 
 import numpy as np
-import pandas as pd
 import matplotlib.pyplot as plt
-import os
-import matplotlib.pyplot as plt
-import visvalingamwyatt as vw
 import logging
 from .opt import PolyCreator
 from .plotting import Plots

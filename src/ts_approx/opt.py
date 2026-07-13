@@ -1,9 +1,8 @@
 from scipy.optimize import minimize
 import numpy as np
-import pandas as pd
-import os
 
 class PolyCreator:
+    
     """
         Class that will create a polynomial spline of a specific degree, given a previous fit polynomial, with two main constraints:
             - continuity (function value at the end of the given spline must equal the value of the new spline at the start of the segment)
