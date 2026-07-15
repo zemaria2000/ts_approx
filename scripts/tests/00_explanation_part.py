@@ -196,7 +196,7 @@ if __name__ == '__main__':
 
                 # 2. Compute the transition probabilities
                 init_synth_transition_probs, synth_transition_probs = retrieve_path_probabilities(n_timesteps = combo_samples.shape[1],
-                                                                                                position_grid = synthX_position_grid,
+                                                                                                position_grid = combo_samples_discrete_grid,
                                                                                                 y_grid = explanation_hyperparams.discretization.y_grid)
                 top_paths, top_log_probs = diverse_viterbi_paths(initial_probs = init_synth_transition_probs,
                                                                         transition_probs = synth_transition_probs,
@@ -206,7 +206,7 @@ if __name__ == '__main__':
                                                                         show_progress = False)
                 
                 # 3. From these paths, select the N most diverse ones to be used as the "centroids"
-                top_diverse_paths = select_n_diverse_paths_greedy(paths = top_paths, 
+                top_diverse_paths, top_diverse_log_probs, top_diverse_indices = select_n_diverse_paths_greedy(paths = top_paths, 
                                                         log_probs = top_log_probs,
                                                         w_dist = explanation_hyperparams.path_selection.w_dist, 
                                                         metric = explanation_hyperparams.path_selection.metric,
@@ -232,7 +232,7 @@ if __name__ == '__main__':
                 # 6. Correcting the groups
                 # NOTE: the corrected groups DO NOT RETURN THE SAME NUMBER OF GROUPS AS THE BASE PATHS. Since the groups might have merged, we will most likely end up with less groups than base paths, and we need to filter that information!!
                 final_groups = np.unique(corrected_groups)
-                final_top_paths, final_top_log_probs, final_top_chain_codes = top_diverse_paths[final_groups], top_log_probs[final_groups], top_diverse_paths_chain_codes[final_groups]
+                final_top_paths, final_top_log_probs, final_top_chain_codes = top_diverse_paths[final_groups], top_diverse_log_probs[final_groups], top_diverse_paths_chain_codes[final_groups]
                 final_corrected_groups = np.searchsorted(final_groups, corrected_groups)  # Will correct indexes to match the new number of groups!
 
                 # 7. Storing the different information for the current combo

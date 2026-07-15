@@ -134,12 +134,12 @@ def identify_boundary_samples(
     remaining_samples_idx = np.where(~boundary_mask)[0]
 
     # Additionally, I will also retrieve the "groups" of samples according to their classes
-    classes_per_row = [np.where(row > min_proportion)[0] for row in probs]
+    classes_per_row = [np.where(row >= min_proportion)[0] for row in probs]
     class_counts = Counter(tuple(idx) for idx in classes_per_row)
     
     # Retrieve all possible class combination in our data
     all_class_combinations = list(class_counts.keys())
-    probs_aux = np.where(probs > min_proportion, 1, 0)
+    probs_aux = np.where(probs >= min_proportion, 1, 0)
     dataset_info = dict()
     # Iterate to retrieve the indexes of samples for each class combo
     for class_combo in all_class_combinations:
@@ -377,19 +377,26 @@ def select_n_diverse_paths_greedy(paths: np.ndarray,
         min_dist_to_selected = np.minimum(min_dist_to_selected, dist_matrix[best_idx])
 
     if N is not None:
-        return paths[selected]
+        selected_indices = np.asarray(selected, dtype = int)
 
-    # Knee on the score trace to auto-pick N
-    scores_arr = np.array(scores_trace)
-    ranks = np.column_stack([np.arange(len(scores_arr)), scores_arr])
-    try:
-        k = lmethod.knee(points = ranks[1:], **knee_kwargs) + 2  # skip the first point (always selected, zero diversity)
-        if k is None:
-            k = 1   # Just to ensure we have at least 1 archetypes, otherwise we might end up with a very small set of archetypes that are not very useful for the explanations
-    except Exception:
-        k = 1
+    else:
+        # Knee on the score trace to auto-pick N
+        scores_arr = np.array(scores_trace)
+        ranks = np.column_stack([np.arange(len(scores_arr)), scores_arr])
+        try:
+            k = lmethod.knee(points = ranks[1:], **knee_kwargs) + 2  # skip the first point (always selected, zero diversity)
+            if k is None:
+                k = 1   # Just to ensure we have at least 1 archetypes, otherwise we might end up with a very small set of archetypes that are not very useful for the explanations
+        except Exception:
+            k = 1
 
-    return paths[selected[:min(k, 5)]]
+        k = max(1, min(k, 5, len(selected)))
+        selected_indices = np.asarray(selected[:k], dtype=int)
+
+    selected_paths = paths[selected_indices]
+    selected_log_probs = log_probs[selected_indices]
+
+    return selected_paths, selected_log_probs, selected_indices
 
 
 def sample_grouping(base_paths: np.ndarray,
