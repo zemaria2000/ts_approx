@@ -262,7 +262,7 @@ class OptimiseModel:
                     penalty = top_path_params['penalty'], 
                     show_progress = False
                     )                 
-                top_diverse_paths = select_n_diverse_paths_greedy(
+                top_diverse_paths, _, _ = select_n_diverse_paths_greedy(
                     paths = top_paths, 
                     log_probs = top_log_probs,
                     w_dist = top_path_params['w_dist'], 
