@@ -57,15 +57,17 @@ if __name__ == "__main__":
 
         # 2. Load the fitted models and test them
         for model_name in tqdm.tqdm(args.model, desc = 'Model', leave = False):
-            logger.info(f"Testing model: {model_name}")
-            # Fit the model
-            bb_model = deepcopy(model_dict[model_name])
-            bb_model.fit(trainX, trainY)
-            logger.info(f"Finished fitting model: {model_name} on dataset: {ds_name}")
-            # Test the model on the testing dataset
+            # logger.info(f"Testing model: {model_name}")
+            # # Fit the model
+            # bb_model = deepcopy(model_dict[model_name])
+            # bb_model.fit(trainX, trainY)
+            # logger.info(f"Finished fitting model: {model_name} on dataset: {ds_name}")
+            # # Test the model on the testing dataset
+            # preds = bb_model.predict(testX)
+            # # Store the model
+            # joblib.dump(bb_model, os.path.join(model_path, f"{model_name}.joblib"))
+            bb_model = joblib.load(os.path.join(configs.folders.models, ds_name, f"seed_{args.seed}", f"{model_name}.joblib"))
             preds = bb_model.predict(testX)
-            # Store the model
-            joblib.dump(bb_model, os.path.join(model_path, f"{model_name}.joblib"))
             logger.info(f"Stored fitted model: {model_name} for dataset: {ds_name}")
             # Calculate some classification metrics for the model
             metrics_dict = classification_metrics(testY, preds)
@@ -75,7 +77,6 @@ if __name__ == "__main__":
             local_metrics_df.insert(1, 'model', model_name)
             metrics_df = pd.concat([metrics_df, local_metrics_df], axis = 0, ignore_index = True)
             metrics_df.to_csv(os.path.join(results_path, 'metrics.csv'), index = False)
-            logger.info(f"Stored metrics for model: {model_name} on dataset: {ds_name} at {os.path.join(results_path, 'baseline_metrics.csv')}")
             logger.info(f"Metrics for model: {model_name} on dataset: {ds_name}: {metrics_dict}\n")
 
         logger.info(f"Finished processing dataset: {ds_name}")
