@@ -54,3 +54,5 @@ if __name__ == '__main__':
 
     main(seed = args.seed,
          logger = logger)
+
+    logger.info("Script finished\n\n\n\n")
