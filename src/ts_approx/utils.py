@@ -12,7 +12,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.naive_bayes import GaussianNB
 from sklearn.svm import SVC
 from sklearn.tree import DecisionTreeClassifier
-
+from sklearn.dummy import DummyClassifier
 
 def load_configs():
     """
@@ -31,6 +31,54 @@ def load_configs():
             folder_path.mkdir(parents = True, exist_ok = True)
     
     return configs
+
+
+def get_logger(
+    script_file: str,
+    logs_dir: str | Path | None = None,
+) -> logging.Logger:
+    """
+    Create a logger that writes to a separate file for each script.
+
+    Example:
+        logger = get_logger(__file__)
+    """
+
+    script_path = Path(script_file).resolve()
+    script_name = script_path.stem
+
+    # By default, create logs/ beside utils.py
+    if logs_dir is None:
+        logs_path = Path(__file__).resolve().parent / "logs"
+    else:
+        logs_path = Path(logs_dir)
+
+    logs_path.mkdir(parents=True, exist_ok=True)
+
+    logger = logging.getLogger(script_name)
+    logger.setLevel(logging.DEBUG)
+    logger.propagate = False
+
+    # Prevent duplicate handlers if get_logger() is called more than once
+    if not logger.handlers:
+        log_file = logs_path / f"{script_name}.log"
+
+        file_handler = logging.FileHandler(
+            log_file,
+            encoding="utf-8",
+        )
+
+        formatter = logging.Formatter(
+            fmt="%(asctime)s | %(levelname)s | %(message)s",
+            datefmt="%Y-%m-%d %H:%M:%S",
+        )
+
+        file_handler.setFormatter(formatter)
+        logger.addHandler(file_handler)
+
+    return logger
+
+
 
 def set_logging_config(level = logging.INFO,
                        file_name = None):
@@ -71,6 +119,10 @@ def make_serializable(obj):
         return obj
 
 
+def set_global_seed(seed: int):
+    import keras
+    keras.utils.set_random_seed(seed)
+
 def load_df(ds_name: str, data_path: str):
     """
         Function that loads the dataset from the path and returns the data and labels as the dataframe
@@ -85,23 +137,27 @@ def load_df(ds_name: str, data_path: str):
     return data, labels
 
 
-def load_processed_data(ds_name: str, processed_data_path: str):
+def load_processed_data(ds_name: str, seed: int, processed_data_path: str):
     """
         Function to load the pre-processed data from the path and return the data and labels as the dataframe
         Args:
             - ds_name (str): name of the dataset to be loaded
+            - seed (int): seed used for the pre-processing (and to store the path)
             - processed_data_path (str): path to the folder where the pre-processed datasets are stored
     """
 
-    path = os.path.join(processed_data_path, ds_name.lower())
+    path = os.path.join(processed_data_path, ds_name.lower(), f'seed_{seed}')
     try:
         data = np.load(os.path.join(path, f'{ds_name.lower()}_data.npz'), allow_pickle = True)
     except Exception as e:
         raise FileNotFoundError(f"Processed data for dataset {ds_name} not found in path {processed_data_path}. Error: {e}")
     
     original_data, labels = data['data'], data['labels']
-    trainX, trainY = data['trainX'], data['trainY']
-    testX, testY = data['testX'], data['testY']
+    train_idx, test_idx = data['train_idx'], data['test_idx']
+
+    trainX, trainY = original_data[train_idx], labels[train_idx]
+    testX, testY = original_data[test_idx], labels[test_idx]
+
     return original_data, labels, trainX, trainY, testX, testY
 
 # Load autoencoder optimised hyperparameters
@@ -146,6 +202,18 @@ def load_explanation_hyperparams(configs, ds_name: str, path = None):
     return hyperparams
 
 
+def load_baseline_hyperparams(configs, ds_name: str, model_name: str, path = None):
+    if path is None:
+        path = os.path.join(configs.folders.optimisations, 'baseline_models', ds_name, model_name, 'hyperparams.yaml')
+    try:
+        with open(path, 'r') as f:
+            hyperparams = Munch.fromDict(yaml.safe_load(f)).hyperparams
+    except:
+        hyperparams = Munch()
+
+    return hyperparams
+
+
 def encode_data(encoder, X):
     """
         Function to encode the data using the encoder part of the autoencoder model
@@ -175,7 +243,21 @@ def base_bb_models(seed: int = 42):
             'dt': DecisionTreeClassifier(criterion = 'gini',
                                                 splitter = 'best',
                                                 max_depth = 3),
-            'svm': SVC(kernel = 'linear', gamma = 'auto')
+            'svm': SVC(kernel = 'linear', gamma = 'auto'),
+            'dummy': DummyClassifier(strategy = 'uniform', random_state = seed)
     }
 
     return bb_models
+
+
+def load_synthetic_dataset(ds_name: str,
+                 processed_data_path: str,
+                 test_dataset: str = 'ess_eval'):
+    """
+        Auxiliary function that will load the target dataset from the ones that were created during the framework optimisation process.
+    """
+
+    synthX = np.load(os.path.join(processed_data_path, ds_name.lower(), f'{test_dataset}_dataset.npz'))['synthX']
+    synth_encodedX = np.load(os.path.join(processed_data_path, ds_name.lower(), f'{test_dataset}_dataset.npz'))['synth_encodedX']
+
+    return synthX, synth_encodedX

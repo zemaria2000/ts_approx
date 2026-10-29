@@ -19,6 +19,7 @@ def z_normalize_per_series(X, eps=1e-8):
 
 def preprocess(data: np.ndarray, labels: np.ndarray,
                ds_name: str,
+               seed: int,
                test_size: float = 0.2,
                store_info: bool = True):
     """
@@ -37,25 +38,28 @@ def preprocess(data: np.ndarray, labels: np.ndarray,
     # 3. Normalisation sample-by-sample
     data = z_normalize_per_series(data)
 
-    # 3. Train-test split
-    trainX, testX, trainY, testY = train_test_split(data, labels, test_size = test_size, random_state = int(configs.general_configs.seed), stratify = labels, shuffle = True)
+    # 3. Train-test split on indexes to spare storage space
+    indices = np.arange(data.shape[0])
+    train_idx, test_idx = train_test_split(indices,
+                                           test_size = test_size,
+                                           random_state = seed,
+                                           stratify = labels,
+                                           shuffle = True)
 
     # 5. Storing all info if needed
     if store_info:
         # directory
-        store_path = os.path.join(configs.folders.processed_data, ds_name.lower())
+        store_path = os.path.join(configs.folders.data, ds_name.lower(), f'seed_{seed}')
         os.makedirs(store_path, exist_ok = True)
         # store info
         np.savez_compressed(os.path.join(store_path, f'{ds_name.lower()}_data.npz'),
                               data = data,
                               labels = labels,
-                              trainX = trainX,
-                              trainY = trainY,
-                              testX = testX,
-                              testY = testY)
+                              train_idx = train_idx,
+                              test_idx = test_idx)
         return
-    
-    return data, labels, trainX, trainY, testX, testY
+
+    return data, labels, data[train_idx], labels[train_idx], data[test_idx], labels[test_idx]
         
 
 
