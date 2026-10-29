@@ -1,3 +1,6 @@
+import argparse
+from copy import deepcopy
+
 import numpy as np
 import pandas as pd
 from munch import Munch
@@ -118,10 +121,44 @@ def make_serializable(obj):
     else:
         return obj
 
-
 def set_global_seed(seed: int):
     import keras
     keras.utils.set_random_seed(seed)
+
+def handle_args(args: argparse.Namespace, 
+                configs,
+                ds_list: list = None,
+                model_list: list = None):
+    """
+        Function to handle the command line arguments and set the global seed for reproducibility.
+    """
+
+    args = deepcopy(args)
+
+    model_list = model_list if model_list is not None else list(base_bb_models(seed = configs.general_configs.seed).keys())
+    ds_list = ds_list if ds_list is not None else yaml.safe_load(open(os.path.join(configs.folders.data, 'final_datasets.yaml'), 'r'))
+
+    # handling model arguments
+    if hasattr(args, 'model'):
+        if args.model != ['all']:
+            for model in args.model:
+                if model not in model_list:
+                    raise ValueError(f"Model {model} not found in the list of models to use. Please check the name and try again.")
+            args.model = args.model
+        else:
+            args.model = model_list
+
+    # handling dataset arguments (exactly the same principle, just a different list)
+    if hasattr(args, 'dataset'):
+        if args.dataset != ['all']:
+            for dataset in args.dataset:
+                if dataset not in ds_list:
+                    raise ValueError(f"Dataset {dataset} not found in the list of datasets to use. Please check the name and try again.")
+            args.dataset = args.dataset
+        else:
+            args.dataset = ds_list
+
+    return args
 
 def load_df(ds_name: str, data_path: str):
     """
@@ -244,7 +281,7 @@ def base_bb_models(seed: int = 42):
                                                 splitter = 'best',
                                                 max_depth = 3),
             'svm': SVC(kernel = 'linear', gamma = 'auto'),
-            'dummy': DummyClassifier(strategy = 'uniform', random_state = seed)
+            # 'dummy': DummyClassifier(strategy = 'uniform', random_state = seed)
     }
 
     return bb_models
