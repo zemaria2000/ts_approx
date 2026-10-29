@@ -228,3 +228,8 @@ processed_data/**
 !processed_data/datasets_to_use.yaml
 results/**
 !results/.gitkeep
+optimisations/**
+!optimisations/.gitkeep
+data/**
+!data/.gitkeep
+!data/final_datasets.yaml
