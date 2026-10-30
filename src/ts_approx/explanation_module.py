@@ -511,14 +511,15 @@ def correct_groups(groups: np.ndarray,
     return groups
 
 
-# Function to run the entire explanation framework for a given dataset and model
-def explanation_framework(configs,
-                          ds_name,
-                          synthX,
-                          knn_ds_info: Union[dict, Munch],
-                          logger = None,
-                          explanation_hyperparams = None,
-                          ):
+# Function to fit DECODE-TS prototype grouping part
+def fit(configs,
+        ds_name,
+        synthX,
+        knn_ds_info: Union[dict, Munch],
+        seed: int,
+        logger = None,
+        explanation_hyperparams = None,
+        ):
     """
         Args:
             - configs: the configurations
@@ -534,7 +535,7 @@ def explanation_framework(configs,
     if explanation_hyperparams is None:
         explanation_hyperparams = load_explanation_hyperparams(configs = configs,
                                     ds_name = ds_name,
-                                    path = os.path.join(configs.folders.optimisations, 'exp_module', ds_name, 'hyperparams.yaml'))
+                                    seed = seed)
 
     # Handling the case where the knn_ds_info is not provided
     if knn_ds_info is None:
@@ -633,14 +634,14 @@ def explanation_framework(configs,
     return explanation_info
 
 
-# Function to attribute a set of smaples to an already created explanation object
-def attribute_samples_to_explanation(explanation_info: Union[dict, Munch],
-                                     configs,
-                                     ds_name,
-                                     X,
-                                     explanation_hyperparams,
-                                     knn_ds_info: Union[dict, Munch],
-                                     logger = None):
+# Function to attribute a set of smaples to an already created explanation object - predict
+def predict(explanation_info: Union[dict, Munch],
+            configs,
+            ds_name,
+            X,
+            explanation_hyperparams,
+            knn_ds_info: Union[dict, Munch],
+            logger = None):
 
     # Handling the case where the knn_ds_info is not provided
     if knn_ds_info is None:
