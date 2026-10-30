@@ -2,8 +2,8 @@ folders:
   figures: 'figures'
   results: 'results'
   # data: "/c/users/testuser/Desktop/UCRArchive_2018"
-  data: "D:/Datasets/TSC/UCRArchive_2018"
-  processed_data: 'processed_data'
+  datasets: "D:/Datasets/TSC/UCRArchive_2018"
+  data: 'data'
   models: 'models'
   notebooks: 'notebooks'
   results: 'results'
@@ -14,7 +14,7 @@ folders:
 ## GENERAL CONFIGS
 # General configs for the project, used throghout the different modules
 general_configs:
-  seed: 42
+  seed: 17
   eps: 1e-6
 
 ## BLACK-BOX MODEL CONFIGS
@@ -27,7 +27,7 @@ encode_configs:
   dr_model: 'sparse_ae'   # options: ['ae', 'sparse_ae', 'gru_ae', 'vae']
   dr_hyperparams: 
     hidden_layers: [128, 64, 8]
-    latent_dim: 3
+    latent_dim: 2
     activation: 'leaky_relu'
     dropout_rate: 0.0
     lr: 0.001
@@ -80,7 +80,8 @@ explanation_configs:
   grouping:
     metric: 'euclidean'         # Distance metric for grouping the synthetic samples with the original samples (available options: ['euclidean', 'manhattan', 'hamming'])
     w_dist: 0.5                 # Weight for the distance in the grouping of synthetic samples with original samples (between 0 and 1, where 0 means that only chain-code directions are considered and 1 means that only distance is considered)
-    min_samples_per_group: 0.1 # Minimum number of samples per group (as a percentage of the total number of samples, e.g., 0.1 means that each group must have at least 10% of the total number of samples). Can also be an integer absolute value
+    min_samples_per_group: 10 # Minimum number of samples per group (as a percentage of the total number of samples, e.g., 0.1 means that each group must have at least 10% of the total number of samples, or as an integer, e.g., 10 means that each group must have at least 10 samples)
+
 
 ## SPLINE-GENERATION MODULE CONFIGS
 # Configs for the spline-generation module, which focuses on fitting a spline to the selected grouped paths and get a representative path for each group. It has two types of configs: (1) the hyperparams for defining the spline division points (lin_seg_configs), and (2) the hyperparams for the spline fitting process (spline_configs)
@@ -100,10 +101,14 @@ spline_configs:
 ################################################################################################################################################################################################################################################################################################################################################################################################################################################################################################################################################
 
 # Optimisation configs
+baseline_opt_configs:
+  n_trials: 200
+  patience: 20
 ae_opt_configs:
-  n_trials: 1000  # 1000
+  n_trials: 10  # 1000
   epochs: 50      # 50
   patience: 5     # 5
+  validation_split: 0.2
 spline_opt_configs:
   n_trials: 200
   patience: 20
@@ -112,10 +117,7 @@ explainability_opt_configs:
 
 
 # Latent-space synthetic dataset sizes - defined after the analysis of the parameteric tests!!!
-latent_space_synth_ds_sizes:
-  2: 5000
-  3: 25000
-  4: 50000
-  5: 50000
-  n_background_samples: 50
-
+synth_ds_sizes:
+  ess_opt: 1000
+  ess_fit: 5000
+  sobol_test: 1000
