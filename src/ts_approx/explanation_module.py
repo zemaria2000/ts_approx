@@ -2,6 +2,8 @@
     Series of methods that allow us to create the explanations for our framework (perhaps I'll create a class for this)
 """
 
+import os
+
 import numpy as np
 import pandas as pd
 from collections import Counter
@@ -12,6 +14,9 @@ from kneeliverse.dfdt import knee, multi_knee
 from kneeliverse import kneedle, dfdt, lmethod, menger
 from sklearn.metrics import pairwise_distances
 from sklearn.neighbors import KNeighborsClassifier as KNN
+from munch import Munch
+from typing import Union
+from ts_approx.utils import load_explanation_hyperparams
 
 def _compute_distance(path1, 
                       path2, 
@@ -139,7 +144,7 @@ def identify_boundary_samples(
     
     # Retrieve all possible class combination in our data
     all_class_combinations = list(class_counts.keys())
-    probs_aux = np.where(probs >= min_proportion, 1, 0)
+    probs_aux = np.where(probs > min_proportion, 1, 0)
     dataset_info = dict()
     # Iterate to retrieve the indexes of samples for each class combo
     for class_combo in all_class_combinations:
@@ -193,16 +198,16 @@ def create_chain_code_encoding(samples: np.ndarray, deg: float = 30.):
             - encoding (np.ndarray): Shape (N, T-1) with the chain code encoding of the paths based on the chosen angle
     """
     t = np.arange(samples.shape[1])
-    t = np.repeat(t.reshape(1, -1), repeats = samples.shape[0], axis = 0)
+    t = np.repeat(t.reshape(1, -1), repeats=samples.shape[0], axis=0)
 
-    # Calculating the angle between consecutive segments of the path
-    dt = np.diff(t, axis = 1)
-    dy = np.diff(samples, axis = 1)
+    dt = np.diff(t, axis=1)
+    dy = np.diff(samples, axis=1)
     angles = np.degrees(np.arctan2(dy, dt))
 
-    # Create our chain encoding based on the angle changes
-    angle_chain_code = np.arange(-90, 90 + deg, deg)
-    encoding = np.digitize(angles, bins = angle_chain_code, right = False) - 1   # -1 makes it so that the first bin (-90 -> -90 + deg) is encoded as 0
+    # Bin boundaries centred around 0 degrees
+    bins = np.arange(-90 + deg / 2, 90, deg)
+
+    encoding = np.digitize(angles, bins=bins)
 
     return encoding
 
@@ -446,18 +451,25 @@ def sample_grouping(base_paths: np.ndarray,
 def correct_groups(groups: np.ndarray,
                      n_base_paths: int,
                      distances: np.ndarray,
-                     min_samples_per_group: Union[int, float] = 5):
+                     min_samples_per_group: int = Union[int, float]):
     """
         Auxiliary function, only to be used when CREATING THE BASE GROUPS, to ensure that we have a minimum number of samples per group. If we have groups that do not satisfy the minimum number of samples, they will be returned to their 2nd closest group, a process that is repeated until all groups satisfy the minimum number of samples. 
         Args:
             - groups (np.ndarray): array with the assigned group for each sample, of shape (n_samples, )
             - n_base_paths (int): number of base paths
             - distances (np.ndarray): array with the distances of each sample to each base path, of shape (n_samples, n_base_paths). This is used to find the 2nd closest group for the samples in the groups that do not satisfy the minimum number of samples criterium.
-            - min_samples_per_group (Union[int, float]): minimum number of samples required per group. If int, it will be the absolute number of samples required. If float, it will be the percentage of samples required per group.
+            - min_samples_per_group (int): minimum number of samples required per group (it can be a percentage)
     """
 
-    if isinstance(min_samples_per_group, float):
-        min_samples_per_group = int(min_samples_per_group * len(groups))
+    if min_samples_per_group is None:
+        raise ValueError("min_samples_per_group must be provided, as it is used to ensure that we have a minimum number of samples per group.")
+    else:
+        if isinstance(min_samples_per_group, float):
+            min_samples_per_group = max(int(min_samples_per_group * len(groups)), 10)
+        elif isinstance(min_samples_per_group, int):
+            min_samples_per_group = max(min_samples_per_group, 10)
+        else:
+            raise ValueError("min_samples_per_group must be either an int or a float.") 
 
     # Create a group count, based on the number of base paths (we may have base paths with no assigned paths)
     group_counts = np.bincount(groups, minlength = n_base_paths)
@@ -499,6 +511,201 @@ def correct_groups(groups: np.ndarray,
     return groups
 
 
+# Function to run the entire explanation framework for a given dataset and model
+def explanation_framework(configs,
+                          ds_name,
+                          synthX,
+                          knn_ds_info: Union[dict, Munch],
+                          logger = None,
+                          explanation_hyperparams = None,
+                          ):
+    """
+        Args:
+            - configs: the configurations
+            - ds_name: the name of the dataset
+            - synthX: the synthetic data
+            - synthY: the synthetic labels
+            - knn_ds_info: dictionary created with KNN to identify the boundary and remaining samples + sample groups
+            - data_typology: whether the data is synthetic 'synth' or real 'real'
+            - explanation_hyperparams: the hyperparameters for the explanation module
+    """
+
+    # Handling the case where there are no hyperparams being provided (fall back to defaults)
+    if explanation_hyperparams is None:
+        explanation_hyperparams = load_explanation_hyperparams(configs = configs,
+                                    ds_name = ds_name,
+                                    path = os.path.join(configs.folders.optimisations, 'exp_module', ds_name, 'hyperparams.yaml'))
+
+    # Handling the case where the knn_ds_info is not provided
+    if knn_ds_info is None:
+        raise ValueError("knn_ds_info must be provided, as it contains the information about the sample groups and boundary samples.")
+
+
+    # 1. DOMAIN DISCRETIZATION
+    y_bins = create_position_grid(bounds = (np.min(synthX), np.max(synthX)),
+                            y_grid = explanation_hyperparams.discretization.y_grid,
+                            eps = float(configs.general_configs.eps))
+    synthX_position_grid = assign_to_grid(samples = synthX, y_bins = y_bins)
+    synthX_chain_codes = create_chain_code_encoding(
+        samples = synthX_position_grid,
+        deg = explanation_hyperparams.discretization.chain_code_deg
+        )
+
+    explanation_info = Munch()
+
+    for class_combo, info in knn_ds_info.items():
+
+        # If the class combo has more than 2 classes, we skip it
+        if len(class_combo) > 2:
+            continue
+        # Minor transformations for saving
+        class_combo = tuple(int(x) for x in class_combo)
+        class_combo = str(class_combo)
+        explanation_info[class_combo] = Munch()
+
+        # Retrieve combo samples
+        combo_samples_idx = info['indexes']
+        combo_samples = synthX[combo_samples_idx]
+        combo_samples_discrete_grid = synthX_position_grid[combo_samples_idx]
+        combo_samples_chain_codes = synthX_chain_codes[combo_samples_idx]      
+
+        # 2. COMPUTE TRANSITION PROBABILITIES + IDENTIFY TOP PATHS
+        init_transition_probs, transition_probs = retrieve_path_probabilities(
+                n_timesteps = combo_samples.shape[1],
+                position_grid = combo_samples_discrete_grid,
+                y_grid = explanation_hyperparams.discretization.y_grid
+            )        
+        top_paths, top_log_probs = diverse_viterbi_paths(
+                initial_probs = init_transition_probs,
+                transition_probs = transition_probs,
+                n_paths = explanation_hyperparams.path_selection.n_viterbi_paths,
+                eps = float(configs.general_configs.eps),
+                penalty = explanation_hyperparams.path_selection.penalty,
+                show_progress = False
+            )      
+
+        # 3. COMPUTE THE N MOST DIVERSE ONES TO BE USED AS THE "CENTROIDS"
+        top_diverse_paths, top_diverse_log_probs, top_diverse_indices = select_n_diverse_paths_greedy(
+                paths = top_paths, 
+                log_probs = top_log_probs,
+                w_dist = explanation_hyperparams.path_selection.w_dist, 
+                metric = explanation_hyperparams.path_selection.metric,
+                # N = explanation_hyperparams.path_selection.N
+            )          
+
+        # 4. CREATE ALSO CHAIN ENCODINGS
+        top_diverse_paths_chain_codes = create_chain_code_encoding(
+                samples = top_diverse_paths,
+                deg = explanation_hyperparams.discretization.chain_code_deg
+            )
+
+        # 5. CLUSTER EACH INDIVIDUAL SAMPLE
+        groups, distances = sample_grouping(
+                base_paths = top_diverse_paths,
+                base_chain_codes = top_diverse_paths_chain_codes,
+                sample_paths = combo_samples_discrete_grid,
+                sample_chain_codes = combo_samples_chain_codes,
+                metric = explanation_hyperparams.grouping.metric,
+                w_path_dist = explanation_hyperparams.grouping.w_dist
+            )
+        corrected_groups = correct_groups(
+                groups = groups,
+                n_base_paths = top_diverse_paths.shape[0],
+                distances = distances,
+                min_samples_per_group = explanation_hyperparams.grouping.min_samples_per_group,
+            )        
+
+        # 6. GROUP CORRECTION
+        final_groups = np.unique(corrected_groups)
+        final_top_paths, final_top_log_probs, final_top_chain_codes = top_diverse_paths[final_groups], top_diverse_log_probs[final_groups], top_diverse_paths_chain_codes[final_groups]
+        final_corrected_groups = np.searchsorted(final_groups, corrected_groups)  # Will correct indexes to match the new number of groups!
+
+        # 7. STORING ALL RELEVANT INFORMATION IN THE RESPECTIVE DICTIONARY
+        explanation_info[class_combo].sample_idxs = combo_samples_idx
+        explanation_info[class_combo].group_labels = final_corrected_groups
+        explanation_info[class_combo].base_info = Munch(
+                base_paths = final_top_paths,
+                base_probs = final_top_log_probs,
+                base_chain_codes = final_top_chain_codes,
+                y_bins = y_bins
+            )
+
+    return explanation_info
+
+
+# Function to attribute a set of smaples to an already created explanation object
+def attribute_samples_to_explanation(explanation_info: Union[dict, Munch],
+                                     configs,
+                                     ds_name,
+                                     X,
+                                     explanation_hyperparams,
+                                     knn_ds_info: Union[dict, Munch],
+                                     logger = None):
+
+    # Handling the case where the knn_ds_info is not provided
+    if knn_ds_info is None:
+        raise ValueError("knn_ds_info must be provided, as it contains the information about the sample groups and boundary samples.")
+
+    # Handling the case where there are no hyperparams being provided (fall back to defaults)
+    if explanation_hyperparams is None:
+        explanation_hyperparams = load_explanation_hyperparams(configs = configs,
+                                    ds_name = ds_name,
+                                    path = os.path.join(configs.folders.optimisations, 'exp_module', ds_name, 'hyperparams.yaml'))
+
+    real_info = Munch()
+
+    for class_combo, info in knn_ds_info.items():
+
+        try:
+            # Handling the case where the class combo has more than 2 classes, we skip it
+            if len(class_combo) > 2:
+                continue
+            class_combo = tuple(int(x) for x in class_combo)
+            class_combo = str(class_combo)
+
+            # Retrieve combo samples for the real data
+            combo_samples_idx = info['indexes']
+            combo_samples = X[combo_samples_idx]
+            # Retrieve also the base paths and chain codes previously obtained
+            base_paths = explanation_info[class_combo].base_info.base_paths
+            base_chain_codes = explanation_info[class_combo].base_info.base_chain_codes
+
+            # 1. DISCRETIZE THE DOMAIN
+            y_bins = explanation_info[class_combo].base_info.y_bins
+            combo_samples_discrete_grid = assign_to_grid(
+                    samples = combo_samples,
+                    y_bins = y_bins
+                )
+            combo_samples_chain_codes = create_chain_code_encoding(
+                    samples = combo_samples_discrete_grid,
+                    deg = explanation_hyperparams.discretization.chain_code_deg
+                )
+
+            # 2. ASSIGN EACH SAMPLE TO THE CLOSEST GROUP
+            groups, distances = sample_grouping(
+                    base_paths = base_paths,
+                    base_chain_codes = base_chain_codes,
+                    sample_paths = combo_samples_discrete_grid,
+                    sample_chain_codes = combo_samples_chain_codes,
+                    metric = explanation_hyperparams.grouping.metric,
+                    w_path_dist = explanation_hyperparams.grouping.w_dist
+                )
+
+            # 3. STORING INFO IN THE REAL DATA EXPLANATION OBJECT
+            real_info[class_combo] = Munch(
+                    sample_idxs = combo_samples_idx,
+                    group_labels = groups,
+                    sample_distances = distances
+                )
+
+        except Exception as e:
+            if logger:
+                logger.error(f"Error processing class combo {class_combo} for dataset {ds_name}: {e}")
+            else:
+                print(f"Error processing class combo {class_combo} for dataset {ds_name}: {e}")
+            continue
+
+    return real_info
 
 
 ### Auxiliary methods to choose the best knee point!!!
