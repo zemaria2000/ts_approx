@@ -59,15 +59,13 @@ if __name__ == '__main__':
         # Encode the training data
         encoded_X = encode_data(encoder, X)
 
-        for ess_type in ['ess_opt', 'ess_final']:
+        for ess_type in ['ess_opt', 'ess_fit']:
 
-            if ess_type == 'ess_opt':
-                n_samples = 1000
-                n_back_samples = int(0.01*n_samples)
+            n_samples = configs.synth_ds_sizes[ess_type]
+            n_back_samples = int(0.01*n_samples)
+            if ess_type == 'ess_opt': 
                 seed = args.seed + 1
-            elif ess_type == 'ess_final':
-                n_samples = 5000
-                n_back_samples = int(0.01*n_samples)
+            else:
                 seed = args.seed
 
             # Generate the ESS dataset
