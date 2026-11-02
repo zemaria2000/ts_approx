@@ -2,20 +2,15 @@
     Script for conducting spline optimisation on the prototype groupings per each individual dataset-baseline model combo
 """
 
-from copy import deepcopy
 import numpy as np
 import tqdm
 import os
 import yaml
-from decode_ts.utils import load_configs, base_bb_models, get_logger, make_serializable, load_ae_hyperparams, load_explanation_hyperparams, load_processed_data, base_bb_models, get_logger, load_baseline_hyperparams, handle_args, set_global_seed
-from decode_ts.explanation_module import *
-from decode_ts.plotting import Plots
-plots = Plots()
+from decode_ts.utils import load_configs, get_logger, handle_args, set_global_seed
 from munch import Munch
 import joblib
 import argparse
-from decode_ts.opt.spline_opt import run_optimisation, OptimiseSplines
-import json
+from decode_ts.opt.spline_opt import run_optimisation
 
 
 def parse_args() -> argparse.Namespace:
