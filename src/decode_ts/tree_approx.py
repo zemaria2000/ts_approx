@@ -5,7 +5,7 @@
 import numpy as np
 import matplotlib.pyplot as plt
 import logging
-from .opt import PolyCreator
+from .opt.poly_opt import PolyCreator
 from .plotting import Plots
 
 logger = logging.getLogger(name = 'tree_rdp')
@@ -51,7 +51,7 @@ class SplineSegment:
         index = np.argmax(d)
         return d, index
     
-    def _perpendicular_distances_multiple_samples(self, start: int, end: int, agg: str = 'sum'):
+    def _perpendicular_distances_multiple_samples(self, start: int, end: int, agg: str = 'mean'):
         """
             Will compute the perpendicular distances from the points to the straight line defined by the left and right point for multiple samples, and aggregate them based on the function provided.
             Args:
@@ -139,18 +139,19 @@ class SplineSegment:
             perf_crit = np.mean(np.abs(residuals))
         
         # 2. Cmoplexity of the spline
+        k = len(spline_coeffs) - 1
         if comp_criterium.lower() == 'lin':
-            comp_crit = len(spline_coeffs)
+            comp_crit = k
         elif comp_criterium.lower() == 'lin_norm':
-            comp_crit = len(spline_coeffs) / (self.max_degree+1)
+            comp_crit = k / self.max_degree
         elif comp_criterium.lower() == 'quad':
-            comp_crit = len(spline_coeffs)**2
+            comp_crit = k**2
         elif comp_criterium.lower() == 'quad_norm':
-            comp_crit = (len(spline_coeffs)/(self.max_degree+1))**2
+            comp_crit = (k/self.max_degree)**2
         elif comp_criterium.lower() == 'ln':
-            comp_crit = np.log(len(spline_coeffs))
+            comp_crit = np.log1p(k)/np.log1p(self.max_degree)
         elif comp_criterium.lower() == 'exp':
-            comp_crit = np.exp(-len(spline_coeffs))
+            comp_crit = np.expm1(k)/np.expm1(self.max_degree)
         
         return perf_crit + comp_penalty_term*comp_crit
 
@@ -169,7 +170,7 @@ class SplineSegment:
     ####################### CREATE LINEAR SEGMENTS #######################
     ######################################################################
 
-    def rdp(self, left: int, right: int, agg: str = 'sum'):
+    def rdp(self, left: int, right: int, agg: str = 'mean'):
         """
             Previously a function that would find the optimal split point for an array, it is now being adapted to deal with several samples.
             Function that will apply the RDP algorithm to find the point with the maximum perpendicular distance to the linear spline defined by the left and right points. This will be used to find candidate splits for our tree-based segmentation.
@@ -186,7 +187,7 @@ class SplineSegment:
         
         iter = True
         # d, _ = self._perpendicular_distance_points(pt = pt, start = pt[0], end = pt[-1])
-        d, _ = self._perpendicular_distances_multiple_samples(start = left, end = right)
+        d, _ = self._perpendicular_distances_multiple_samples(start = left, end = right, agg = agg)
         idx = np.nanargmax(d)
         while iter and idx is not None:
             if d[idx] < self.min_diff:
