@@ -641,7 +641,7 @@ def fit(configs,
     return explanation_info
 
 
-# Function to attribute a set of smaples to an already created explanation object - predict
+# Function to attribute a set of samples to an already created explanation object - predict
 def predict(explanation_info: Union[dict, Munch],
             configs,
             ds_name,
@@ -660,7 +660,7 @@ def predict(explanation_info: Union[dict, Munch],
                                     ds_name = ds_name,
                                     path = os.path.join(configs.folders.optimisations, 'exp_module', ds_name, 'hyperparams.yaml'))
 
-    real_info = Munch()
+    pred_info = Munch()
 
     for class_combo, info in knn_ds_info.items():
 
@@ -675,11 +675,11 @@ def predict(explanation_info: Union[dict, Munch],
             combo_samples_idx = info['indexes']
             combo_samples = X[combo_samples_idx]
             # Retrieve also the base paths and chain codes previously obtained
-            base_paths = explanation_info[class_combo].base_info.base_paths
-            base_chain_codes = explanation_info[class_combo].base_info.base_chain_codes
+            base_paths = explanation_info[class_combo].base_paths
+            base_chain_codes = explanation_info[class_combo].base_chain_codes
 
             # 1. DISCRETIZE THE DOMAIN
-            y_bins = explanation_info[class_combo].base_info.y_bins
+            y_bins = explanation_info[class_combo].y_bins
             combo_samples_discrete_grid = assign_to_grid(
                     samples = combo_samples,
                     y_bins = y_bins
@@ -700,7 +700,7 @@ def predict(explanation_info: Union[dict, Munch],
                 )
 
             # 3. STORING INFO IN THE REAL DATA EXPLANATION OBJECT
-            real_info[class_combo] = Munch(
+            pred_info[class_combo] = Munch(
                     sample_idxs = combo_samples_idx,
                     group_labels = groups,
                     sample_distances = distances
@@ -713,7 +713,7 @@ def predict(explanation_info: Union[dict, Munch],
                 print(f"Error processing class combo {class_combo} for dataset {ds_name}: {e}")
             continue
 
-    return real_info
+    return pred_info
 
 
 ### Auxiliary methods to choose the best knee point!!!

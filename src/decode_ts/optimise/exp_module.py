@@ -14,7 +14,7 @@ optuna.logging.set_verbosity(optuna.logging.INFO)
 from decode_ts.utils import load_configs, make_serializable, load_processed_data, get_logger, encode_data, decode_data, base_bb_models, load_baseline_hyperparams
 from decode_ts.ess_sampler import ESSSampler
 from sktime.classification.kernel_based import RocketClassifier
-from decode_ts.explanation_module import *
+from decode_ts.explanation_module import identify_boundary_samples, fit, predict
 from sklearn.metrics import silhouette_score
 import argparse
 import warnings
@@ -218,12 +218,21 @@ class DecodeTSOpt:
                     knn_ds_info = synth_ds_info,
                     explanation_hyperparams = hyperparams
             )
+            # Predicting the group labels for the synthetic dataset
+            pred_info = predict(
+                    explanation_info = explanation_info,
+                    configs = self.configs,
+                    ds_name = self.ds_name,
+                    X = self.synthX,
+                    explanation_hyperparams = hyperparams,
+                    knn_ds_info = synth_ds_info,
+            )
 
             # COMPUTING THE LOSS FUNCTION FOR THE EXPLANATION MODULE
             obj_value = []
             class_counts = []
 
-            for _, info_dict in explanation_info.items():
+            for _, info_dict in pred_info.items():
                 # Retrieve relevant information
                 sample_idxs = info_dict.sample_idxs
                 combo_samples = self.synthX[sample_idxs]
