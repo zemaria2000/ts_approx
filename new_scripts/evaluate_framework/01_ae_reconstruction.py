@@ -40,7 +40,7 @@ if __name__ == '__main__':
     # Some initial configs based on the given arguments
     args = handle_args(args, configs)
 
-    target_results_path = os.path.join(os.path.join('evaluation'), '01_ae_reconstruction', f'seed_{args.seed}')
+    target_results_path = os.path.join(configs.folders.results, 'evaluation', '01_ae_reconstruction', f'seed_{args.seed}')
     os.makedirs(target_results_path, exist_ok = True)
 
     # placeholders for results
