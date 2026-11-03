@@ -45,7 +45,10 @@ if __name__ == '__main__':
 
         logger.info(f"Processing dataset: {ds_name}")
 
-        # synth test data + real test data
+        # ess fit data + sobol test data + real test data
+        ess_fit_data = np.load(os.path.join(configs.folders.data, ds_name.lower(), f"seed_{args.seed}", f'ess_fit_dataset.npz'))
+        ess_fitX = ess_fit_data['synthX']
+        ess_fitX_encoded = ess_fit_data['synth_encodedX']
         sobol_test_data = np.load(os.path.join(configs.folders.data, ds_name.lower(), f"seed_{args.seed}", f'sobol_dataset.npz'))
         sobol_testX = sobol_test_data['synthX']
         sobol_testX_encoded = sobol_test_data['synth_encodedX']
@@ -60,11 +63,12 @@ if __name__ == '__main__':
         # Create the encoded version of the real dataset
         real_testX_encoded = encoder.predict(real_testX, verbose = 0)
 
-        target_results_path = os.path.join(configs.folders.results, ds_name.lower(), f"seed_{args.seed}", "decode_ts_predictions")
+        target_results_path = os.path.join(configs.folders.results, "decode_ts_predictions", ds_name.lower(), f"seed_{args.seed}")
         os.makedirs(target_results_path, exist_ok = True)
 
         sobol_info = Munch()
         real_info = Munch()
+        ess_fit_info = Munch()
 
         for model_name in tqdm.tqdm(args.model, desc = 'Models', leave = False):
 
@@ -82,12 +86,32 @@ if __name__ == '__main__':
                 explanation_info = decode_ts_model[model_name]
 
                 # create labels with bb model
+                ess_fitY = bb_model.predict(ess_fitX)
                 sobol_testY = bb_model.predict(sobol_testX)
                 real_testY = bb_model.predict(real_testX)
 
                 ##############################################################
                 ################## 3. CONDUCT EXPLANATIONS ###################
                 ##############################################################
+
+                # 3.0. ESS FIT DATASET 
+                ess_fit_boundary_samples_idx, ess_fit_remaining_samples_idx, knn_ess_fit_ds_info, knn_model_ess_fit = identify_boundary_samples(
+                        encoded_X = ess_fitX_encoded, 
+                        labels = ess_fitY, 
+                        min_proportion = float(configs.grouping_configs.min_proportion),
+                        knn_kwargs = exp_hyperparams.knn_hyperparams, 
+                    )  
+                ess_fit_info[model_name] = Munch()
+                ess_fit_info[model_name] = predict(
+                    explanation_info = explanation_info,
+                    configs = configs,
+                    ds_name = ds_name,
+                    X = ess_fitX,
+                    explanation_hyperparams = exp_hyperparams,
+                    knn_ds_info = knn_ess_fit_ds_info,
+                    logger = logger
+                )          
+                logger.info(f"Successfully processed the ESS fit dataset for model {model_name} on dataset {ds_name}")
 
                 # 3.1. SOBOL DATASET
                 sobol_boundary_samples_idx, sobol_remaining_samples_idx, knn_sobol_ds_info, knn_model_sobol = identify_boundary_samples(
@@ -136,7 +160,7 @@ if __name__ == '__main__':
         # Storing all the information in the results folder
         joblib.dump(sobol_info, os.path.join(target_results_path, f"sobol_info.joblib"))
         joblib.dump(real_info, os.path.join(target_results_path, f"real_info.joblib"))
-
+        joblib.dump(ess_fit_info, os.path.join(target_results_path, f"ess_fit_info.joblib"))
 
     logger.info("Successfully completed the testing of the prototype grouping ability for all datasets and models\n\n\n\n")
 
