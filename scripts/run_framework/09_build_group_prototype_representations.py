@@ -1,0 +1,160 @@
+"""
+    Final script for DECODE-TS implementation, where for the prototype extracted groups, a multitude of prototype representations will be built and stored. These will then be used for all evaluation analyses in other scripts.
+    As for the prototype representations, the following will be built:
+        - Random sample from the group
+        - Mean of the group
+        - Median of the group
+        - Medoid of the group
+        - Spline fitted to the group with optimised hyperparameters (using the 08_spline_opt.py script)
+"""
+
+import numpy as np
+import tqdm
+import os
+from decode_ts.utils import load_configs, get_logger, handle_args, set_global_seed, load_processed_data
+from munch import Munch
+import joblib
+import argparse
+from decode_ts.tree_approx import SplineSegment
+from sklearn.metrics import pairwise_distances
+
+def _medoid_sample(X: np.ndarray, metric: str = 'manhattan'):
+    dists = pairwise_distances(X, metric = metric)
+    medoid_idx = np.argmin(np.sum(dists, axis = 1))
+    medoid_sample = X[medoid_idx]
+    return medoid_sample
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("-s", "--seed", type=int, required=True, help = "Seed for reproducibility")
+    parser.add_argument("-d", "--dataset", nargs = '+', help = "Whether to use a specific dataset or all", default = ['all'], type = str)
+    parser.add_argument("-m", "--model", nargs = "+", help = "Whether to use a specific model or all", default = ['all'], type = str)
+
+    return parser.parse_args()
+
+
+if __name__ == '__main__':
+
+    args = parse_args()
+    set_global_seed(args.seed)
+
+    # initial configs
+    configs = load_configs()
+    logger = get_logger(__file__, logs_dir = configs.folders.logs)
+
+    # handle the arguments
+    args = handle_args(args = args, configs = configs)
+
+    logger.info(f"Script started with seed: {args.seed}")
+
+    for ds_name in tqdm.tqdm(args.dataset, desc = 'Dataset'):
+
+        logger.info(f"Processing dataset: {ds_name}")
+
+        ##############################################################
+        ################ 1. LOAD RELEVANT INFORMATION ################
+        ##############################################################
+
+        # Real + Sobol test data + Fit data
+        _, _, _, _, real_testX, _ = load_processed_data(ds_name = ds_name, seed = args.seed, processed_data_path = configs.folders.data)
+        sobol_test_data = np.load(os.path.join(configs.folders.data, ds_name.lower(), f"seed_{args.seed}", f'sobol_dataset.npz'))
+        sobol_testX = sobol_test_data['synthX']
+        
+        # Prediction information for the two sets of data (with the group labels which is the most important)
+        real_decode_ts_preds = joblib.load(os.path.join(configs.folders.results, "decode_ts_predictions",ds_name.lower(), f"seed_{args.seed}", "real_info.joblib"))
+        sobol_decode_ts_preds = joblib.load(os.path.join(configs.folders.results, "decode_ts_predictions",ds_name.lower(), f"seed_{args.seed}", "sobol_info.joblib"))
+        ess_decode_ts_preds = joblib.load(os.path.join(configs.folders.results, "decode_ts_predictions",ds_name.lower(), f"seed_{args.seed}", "ess_fit_info.joblib"))  # NOTE: just to retrieve the number of groups and the group labels for the fitting process, and given that the test sets may not have those
+
+        data_to_be_processed = Munch(
+            real = Munch(
+                data = real_testX,
+                decode_ts_preds = real_decode_ts_preds
+            ),
+            sobol = Munch(
+                data = sobol_testX,
+                decode_ts_preds = sobol_decode_ts_preds
+            )
+        )
+
+        # Load spline hyperparameters for the dataset (from the 08_spline_opt.py script)
+        spline_hyperparams = joblib.load(os.path.join(configs.folders.optimisations, "spline_opt", ds_name.lower(), f"seed_{args.seed}", "spline_hyperparams.joblib"))
+
+        target_results_path = os.path.join(configs.folders.results, "prototype_representations", ds_name.lower(), f"seed_{args.seed}")
+        os.makedirs(target_results_path, exist_ok = True)
+
+        for data_type, data_info in data_to_be_processed.items():
+
+            # placeholder for the results
+            data_type_representations = Munch()
+            individual_group_counts = Munch()
+
+            for model_name in tqdm.tqdm(args.model, desc = 'Models', leave = False):            
+
+                data_type_representations[model_name] = Munch()
+                individual_group_counts[model_name] = Munch()
+
+                ##############################################################
+                ################ 2. SPECIFIC MODEL PROCESSING ################
+                ##############################################################   
+
+                if model_name not in data_info.decode_ts_preds.keys():
+                    logger.warning(f"Model {model_name} not found in the predictions for dataset {ds_name} and data type {data_type}. Skipping.")
+                    continue
+
+                for group_combo, group_info in data_info.decode_ts_preds[model_name].items():
+
+                    data_type_representations[model_name][group_combo] = Munch()
+                    individual_group_counts[model_name][group_combo] = Munch()
+
+                    logger.info(f"Processing group {group_combo} for model {model_name} and data type {data_type}")
+
+                    # extract the predictions, corresponding data, and corresponding spline hyperparameters for the group
+                    group_idxs, group_labels = group_info['sample_idxs'], group_info['group_labels']
+                    group_samples = data_info.data[group_idxs]
+
+                    # initialise the representations with nans, so that when I do the future analyses, I know that columns with zeros are the ones where no specific group representation was built!!
+                    # retrieve, first, the number of original groups in the fit data
+                    num_original_groups = len(np.unique(ess_decode_ts_preds[model_name][group_combo]['group_labels']))
+                    random_rep = np.full((num_original_groups, group_samples.shape[1]), np.nan)
+                    mean_rep   = np.full((num_original_groups, group_samples.shape[1]), np.nan)
+                    median_rep = np.full((num_original_groups, group_samples.shape[1]), np.nan)
+                    medoid_rep = np.full((num_original_groups, group_samples.shape[1]), np.nan)
+                    spline_rep = np.full((num_original_groups, group_samples.shape[1]), np.nan)
+                    individual_group_counts[model_name][group_combo] = np.zeros(num_original_groups, dtype = int)
+
+                    for label in np.unique(group_labels):
+                        
+                        lin_seg_params, spline_params = spline_hyperparams[model_name][group_combo][label]['hyperparams'].lin_seg_params, spline_hyperparams[model_name][group_combo][label]['hyperparams'].spline_params
+                        
+                        # extract the samples only belonging to the specific label
+                        label_samples = group_samples[group_labels == label]
+                        individual_group_counts[model_name][group_combo][label] = label_samples.shape[0]
+
+                        # compute the different representations possible for the group (default ones)
+                        random_rep[label, :] = label_samples[np.random.choice(label_samples.shape[0])]
+                        mean_rep[label, :] = np.mean(label_samples, axis = 0)
+                        median_rep[label, :] = np.median(label_samples, axis = 0)
+                        medoid_rep[label, :] = _medoid_sample(label_samples, metric = 'manhattan')
+                        # compute the spline representation for the group
+                        spline = SplineSegment(original_data = label_samples)
+                        spline.define_split_points(**lin_seg_params)
+                        spline.create_splines(**spline_params)
+                        spline_rep[label, :] = spline.predict()
+
+                    # Store all the different representations
+                    data_type_representations[model_name][group_combo] = Munch(
+                        random = random_rep,
+                        mean = mean_rep,
+                        median = median_rep,
+                        medoid = medoid_rep,
+                        spline = spline_rep
+                    )
+
+            # Store the representations for the specific data type
+            joblib.dump(data_type_representations, os.path.join(target_results_path, f"{data_type}_representations.joblib"))
+            joblib.dump(individual_group_counts, os.path.join(target_results_path, f"{data_type}_individual_group_counts.joblib"))
+            logger.info(f"Finished processing all models for data type {data_type} and dataset {ds_name}.")
+
+        logger.info(f"Finished processing dataset: {ds_name}.")
+
+    logger.info("Finished script\n\n\n\n")
