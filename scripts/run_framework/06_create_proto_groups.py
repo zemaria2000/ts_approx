@@ -55,7 +55,7 @@ if __name__ == '__main__':
             # os.makedirs(target_knn_model_path, exist_ok = True)
 
             explanation_info[model_name], synth_boundary_samples_info[model_name] = Munch(), Munch()
-            logger.info(f'Porcessing black-box model {model_name}')
+            logger.info(f'Processing black-box model {model_name} for dataset {ds_name}')
 
             # Load the black-box fitted model + label the synth dataset
             bb_model = joblib.load(os.path.join(configs.folders.models, ds_name.lower(), f"seed_{args.seed}", f"{model_name}.joblib"))
@@ -73,7 +73,7 @@ if __name__ == '__main__':
                     boundary_samples_idx = synth_boundary_samples_idx,
                     remaining_samples_idx = synth_remaining_samples_idx,
                     ds_info = knn_ds_info
-            )         
+            )      
 
             # run explanation framework
             explanation_info[model_name] = fit(
@@ -85,7 +85,7 @@ if __name__ == '__main__':
                 explanation_hyperparams = exp_hyperparams
             )
 
-            logger.info(f"Successfully created the prototype grouping base")
+            logger.info(f"Successfully created the prototype grouping base for model {model_name} and dataset {ds_name}")
 
             # storing it
             joblib.dump(synth_boundary_samples_info, os.path.join(target_path, f"synth_boundary_samples_info.joblib"))  # NOTE: recursievly storing to prevent losing previous results in a for loop

@@ -155,12 +155,12 @@ if __name__ == '__main__':
                 logger.error(f"Error processing model {model_name} for dataset {ds_name}: {e}")
                 continue
 
-        logger.info(f"Successfully processed all models for dataset {ds_name}")
-
         # Storing all the information in the results folder
         joblib.dump(sobol_info, os.path.join(target_results_path, f"sobol_info.joblib"))
         joblib.dump(real_info, os.path.join(target_results_path, f"real_info.joblib"))
         joblib.dump(ess_fit_info, os.path.join(target_results_path, f"ess_fit_info.joblib"))
+
+        logger.info(f"Successfully processed and stored all information for dataset {ds_name}")
 
     logger.info("Successfully completed the testing of the prototype grouping ability for all datasets and models\n\n\n\n")
 

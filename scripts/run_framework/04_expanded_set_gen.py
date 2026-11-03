@@ -74,7 +74,7 @@ if __name__ == '__main__':
                                        n_samples = n_samples,
                                        seed = seed)
             ess_dataset = decode_data(decoder, encoded_ess_dataset)
-            logger.debug(f"Generated {ess_type} dataset for dataset: {ds_name}.")
+            logger.debug(f"Generated {ess_type} dataset for dataset {ds_name} with {n_samples} samples.")
 
             # store the ESS dataset
             np.savez(os.path.join(target_data_path, f"{ess_type}_dataset.npz"), 
@@ -94,7 +94,7 @@ if __name__ == '__main__':
                                                n_samples = 1000,
                                                seed = args.seed)
         sobol_dataset = decode_data(decoder, encoded_sobol_dataset)
-        logger.debug(f"Generated Sobol dataset for dataset: {ds_name}.")
+        logger.debug(f"Generated Sobol dataset for dataset {ds_name} with 1000 samples.")
 
         # store the Sobol dataset
         np.savez(os.path.join(target_data_path, f"sobol_dataset.npz"), 

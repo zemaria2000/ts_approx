@@ -7,22 +7,18 @@ from itertools import combinations
 import numpy as np
 import os
 import pandas as pd
-from datetime import datetime
 import yaml
 from munch import Munch
 from sklearn import metrics
 import optuna
-optuna.logging.set_verbosity(optuna.logging.INFO)
 from ..utils import load_configs, make_serializable, load_processed_data, set_global_seed
 from ..nn import build_sparse_ae
 from keras import callbacks
 import keras
 import ast
-import tqdm
-import argparse
 import warnings
 warnings.filterwarnings("ignore", module="sklearn")
-import gc
+import logging
 
 # Early stopping callback for optuna studies
 class EarlyStoppingCallback:
@@ -64,6 +60,7 @@ class AEOpt:
                  seed: int,
                  obj_function: str = 'mean_squared_error',
                  opt_direction: str = 'minimize',
+                 logger = None,
                  **fit_kwargs):
         """  
             Args:
@@ -78,6 +75,7 @@ class AEOpt:
         set_global_seed(self.seed)
         data_path = self.configs.folders.data
         self.ds_name = dataset_name
+        self.logger = logger if logger is not None else logging.getLogger(__name__)
 
         # Load the data
         _, _, self.optX, _, self.testX, _ = load_processed_data(ds_name = self.ds_name,
@@ -96,6 +94,18 @@ class AEOpt:
 
         # Defining the valid combinations of hidden layers for the autoencoder
         self._define_hidden_layer_combinations()
+
+    # Callback for logging purposes
+    def log_trial(self, study, trial):
+        if trial.state == optuna.trial.TrialState.COMPLETE:
+            self.logger.debug(
+                f"Trial {trial.number} completed | "
+                f"Value: {trial.value:.6f} | Best: {study.best_value:.6f}"
+            )
+        else:
+            self.logger.warning(
+                f"Trial {trial.number} ended with state: {trial.state.name}"
+            )
 
 
     def _define_hidden_layer_combinations(self):  
@@ -160,6 +170,7 @@ class AEOpt:
             Objective function to evaluate our optimisation attempt
         """
         hyperparams = self.generate_hyperparams(trial)
+        self.logger.debug(f"Trial {trial.number} hyperparameters: {hyperparams}")
         
         # Fitting the model with the current hyperparams
         try:
@@ -212,7 +223,7 @@ class AEOpt:
         self.study.optimize(self.objective, 
                             n_trials = kwargs.get('n_trials', 500),
                             n_jobs = 1, 
-                            callbacks = [EarlyStoppingCallback(patience = 50)])
+                            callbacks = [EarlyStoppingCallback(patience = 50), self.log_trial])
 
 
     def store_opt_results(self, store_params: bool = True):

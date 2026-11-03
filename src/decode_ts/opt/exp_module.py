@@ -5,13 +5,11 @@
 import numpy as np
 import os
 import pandas as pd
-from datetime import datetime
 from sklearn.model_selection import train_test_split
 import yaml
 from munch import Munch
 import optuna
-optuna.logging.set_verbosity(optuna.logging.INFO)
-from decode_ts.utils import load_configs, make_serializable, load_processed_data, get_logger, encode_data, decode_data, base_bb_models, load_baseline_hyperparams
+from decode_ts.utils import load_configs, make_serializable, load_processed_data, get_logger, encode_data, decode_data, base_bb_models
 from decode_ts.explanation_module import identify_boundary_samples, fit, predict
 from sklearn.metrics import silhouette_score
 import argparse
@@ -19,6 +17,7 @@ import warnings
 import joblib
 from copy import deepcopy
 warnings.filterwarnings("ignore", module="sklearn")
+import logging
 
 
 def parse_args() -> argparse.Namespace:
@@ -77,13 +76,24 @@ class DecodeTSOpt:
         self.ds_name = dataset_name
         self.seed = seed
         self.model_name = model_name
-        self.logger = logger
+        self.logger = logger if logger is not None else logging.getLogger(__name__)
 
         # Load our original data
         _, _, self.realX, self.realY, _, _ = load_processed_data(ds_name = self.ds_name, seed = self.seed, processed_data_path = self.configs.folders.data)    
         # Load the remaining important info
         self._load_relevant_info()
 
+    # Callback for logging purposes
+    def log_trial(self, study, trial):
+        if trial.state == optuna.trial.TrialState.COMPLETE:
+            self.logger.debug(
+                f"Trial {trial.number} completed | "
+                f"Value: {trial.value:.6f} | Best: {study.best_value:.6f}"
+            )
+        else:
+            self.logger.warning(
+                f"Trial {trial.number} ended with state: {trial.state.name}"
+            )
 
     def _load_relevant_info(self):
         """
@@ -286,7 +296,7 @@ class DecodeTSOpt:
         self.study.optimize(self.objective, 
                             n_trials = kwargs.get('n_trials', 200),
                             n_jobs = 1, 
-                            callbacks = [EarlyStoppingCallback(patience = kwargs.get('patience', 20))])
+                            callbacks = [EarlyStoppingCallback(patience = kwargs.get('patience', 20)), self.log_trial])
 
 
     def store_opt_results(self, store_params: bool = True):

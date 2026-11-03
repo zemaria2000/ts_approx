@@ -3,7 +3,6 @@
 """
 
 import optuna
-optuna.logging.set_verbosity(optuna.logging.INFO)
 from decode_ts.utils import load_configs, get_logger, set_global_seed, handle_args
 import argparse
 import warnings
@@ -41,6 +40,8 @@ if __name__ == '__main__':
                                    patience = int(configs.explainability_opt_configs.patience)
         )
         optimiser.store_opt_results(store_params = True)
+
+        logger.info(f"Finished optimisation for dataset {ds_name} using the best performing model {optimiser.model_name}")
 
     logger.info(f"Script finished for seed: {args.seed}\n\n\n\n")
 

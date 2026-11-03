@@ -1,7 +1,4 @@
-import optuna
-import yaml
 import numpy as np
-optuna.logging.set_verbosity(optuna.logging.INFO)
 from decode_ts.utils import load_configs, load_processed_data, set_global_seed, get_logger, handle_args, load_ae_hyperparams
 from decode_ts.opt.ae import AEOpt
 from decode_ts.nn import build_sparse_ae
@@ -53,6 +50,7 @@ if __name__ == '__main__':
         # instantiate the optimiser
         optimiser = AEOpt(dataset_name = ds_name,
                           seed = args.seed,
+                          logger = logger,
                           **fit_configs
                           )
         optimiser.run_optimisation(n_trials = configs.ae_opt_configs.n_trials)
@@ -61,6 +59,7 @@ if __name__ == '__main__':
         logger.info(f"Finished autoencoder optimisation for dataset: {ds_name}")       
 
         # fitting the best autoencoder 
+        logger.info(f"Started autoencoder fitting for dataset: {ds_name}")     
         X, _, _, _, _, _ = load_processed_data(ds_name, args.seed, configs.folders.data)
         ae_hyperparams, ae_batch_size = load_ae_hyperparams(configs = configs, ds_name = ds_name, seed = args.seed)
         ae, _, _ = build_sparse_ae(input_shape = (X.shape[1], ),
