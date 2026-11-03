@@ -640,7 +640,7 @@ def fit(configs,
             base_chain_codes = top_diverse_paths_chain_codes,
             base_log_probs = top_diverse_log_probs,
             # indices of the surviving groups, used to then analyse and filter out the unwanted ones
-            final_groups_idxs = final_groups, 
+            final_group_idxs = final_groups, 
             # bins for discretisation of future variables
             y_bins = y_bins
         )
