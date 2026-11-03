@@ -1,7 +1,0 @@
-This folder is dedicated to conducting comparative studies between good and bad classifiers. It is focused on a set of different tests + analyses:
-* ```01_explanation_part.py```: for multiple classifiers, tests with the most recent optimised parameters for the rocket classifier the explanation module/grouping of samples (synthetic and real)
-* ```02_spline_part.py```: for those classifiers, it then builds the optimised splines, based on the synthetic data, for each individual group
-* ```03_class_analysis.py```: for each individual classifier, it will analyse the class distribution + group distribution (imbalance) based on the explanation part results
-* ```04_smape_analysis.py``: conducts various SMAPE calculations in different scenarios: (1) within samples from the same group; (2) between samples from a group and the remaining groups of a class; (3) between samples of a group and other classes; (4) between all samples of a class towards the various group splines
-* ```05_spline_classifier_analysis.py```: will create a classifier based on the extracted splines, and see its results for all combinations of black-box model + dataset 
-* ```06_ae_reconstruction.py```: simple analysis of the reconstruction errors from the autoencoder
