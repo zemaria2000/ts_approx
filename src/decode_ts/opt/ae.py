@@ -132,21 +132,19 @@ class AEOpt:
         latent_dim = 5
         trial.set_user_attr("latent_dim", latent_dim)
         # Activation function
-        activation = trial.suggest_categorical("activation", ["relu", "leaky_relu", "elu", "tanh", "silu"])
+        activation = trial.suggest_categorical("activation", ["leaky_relu", "elu", "silu", "tanh"])
         # Dropout
-        dropout_rate = trial.suggest_float("dropout_rate", 0.0, 0.3, step = 0.05)
+        dropout_rate = trial.suggest_float("dropout_rate", 0.0, 0.2, step = 0.05)
         # Regularisation
-        l1_reg = trial.suggest_categorical("l1_reg", [1e-8, 1e-7, 1e-6, 1e-5, 1e-4, 1e-3])
-        l2_reg = trial.suggest_categorical("l2_reg", [1e-8, 1e-7, 1e-6, 1e-5, 1e-4, 1e-3])
+        l2_reg = trial.suggest_categorical("l2_reg", [1e-7, 1e-6, 1e-5, 1e-4])
         # Learning rate
-        lr = trial.suggest_categorical("lr", [1e-5, 1e-4, 1e-3, 1e-2])
+        lr = trial.suggest_categorical("lr", [1e-4, 5e-3, 1e-3])
 
         return {
             "hidden_layers": hidden_layers,
             "latent_dim": int(latent_dim),
             "activation": str(activation),
             "dropout_rate": float(dropout_rate),
-            "l1_reg": float(l1_reg),
             "l2_reg": float(l2_reg),
             "lr": float(lr),
             "seed": int(self.seed)

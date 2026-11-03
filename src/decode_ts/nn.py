@@ -185,7 +185,7 @@ def build_sparse_ae(
         hidden_layers: list = [64, 32],
         latent_dim: int = 8,
         activation: str = 'relu',
-        l1_reg: float = 0.0001,
+        l1_reg: float = 0.0,
         l2_reg: float = 0.001,
         dropout_rate: float = 0.0,
         lr: float = 0.001,
