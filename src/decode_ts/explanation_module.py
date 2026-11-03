@@ -618,8 +618,8 @@ def fit(configs,
 
         # 6. GROUP CORRECTION
         final_groups = np.unique(corrected_groups)
-        final_top_paths, final_top_log_probs, final_top_chain_codes = top_diverse_paths[final_groups], top_diverse_log_probs[final_groups], top_diverse_paths_chain_codes[final_groups]
-        final_corrected_groups = np.searchsorted(final_groups, corrected_groups)  # Will correct indexes to match the new number of groups!
+        # final_top_paths, final_top_log_probs, final_top_chain_codes = top_diverse_paths[final_groups], top_diverse_log_probs[final_groups], top_diverse_paths_chain_codes[final_groups]
+        # final_corrected_groups = np.searchsorted(final_groups, corrected_groups)  # Will correct indexes to match the new number of groups!
 
         # 7. STORING ALL RELEVANT INFORMATION IN THE RESPECTIVE DICTIONARY
         # explanation_info[class_combo].sample_idxs = combo_samples_idx
@@ -631,9 +631,17 @@ def fit(configs,
         #         y_bins = y_bins
         #     )
         explanation_info[class_combo] = Munch(
-            base_paths = final_top_paths,
-            base_chain_codes = final_top_chain_codes,
-            base_probs = final_top_log_probs,
+            # Base variables are the final representations, after min_samples_per_group correction
+            # base_paths = final_top_paths,
+            # base_chain_codes = final_top_chain_codes,
+            # base_probs = final_top_log_probs,
+            ## Although only few groups may remain, we must store the information of all base paths...
+            base_paths = top_diverse_paths,
+            base_chain_codes = top_diverse_paths_chain_codes,
+            base_log_probs = top_diverse_log_probs,
+            # indices of the surviving groups, used to then analyse and filter out the unwanted ones
+            final_groups_idxs = final_groups, 
+            # bins for discretisation of future variables
             y_bins = y_bins
         )
         # NOTE: explanation_info objective, when fitting, will only return the required information to be used at a prediction stage - base_paths + base_chain_codes, to compare with the new samples, and y_bins, to create the same discreitsation as in training
@@ -690,7 +698,7 @@ def predict(explanation_info: Union[dict, Munch],
                 )
 
             # 2. ASSIGN EACH SAMPLE TO THE CLOSEST GROUP
-            groups, distances = sample_grouping(
+            _, distances = sample_grouping(
                     base_paths = base_paths,
                     base_chain_codes = base_chain_codes,
                     sample_paths = combo_samples_discrete_grid,
@@ -698,6 +706,10 @@ def predict(explanation_info: Union[dict, Munch],
                     metric = explanation_hyperparams.grouping.metric,
                     w_path_dist = explanation_hyperparams.grouping.w_dist
                 )
+            # only consider the surviving groups from fitting
+            target_group_idxs = explanation_info[class_combo].final_group_idxs
+            filtered_distances = distances[:, target_group_idxs]
+            groups = np.argmin(filtered_distances, axis = 1)
 
             # 3. STORING INFO IN THE REAL DATA EXPLANATION OBJECT
             pred_info[class_combo] = Munch(
