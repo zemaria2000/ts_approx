@@ -137,7 +137,7 @@ def run_optimisation(explanation_info,
             # NOTE: to prevent that a group has to many samples, we will use a maximum of 1000 samples for the optimisation process. If the group has less than 1000 samples, we will use all of them. If it has more than 1000 samples, we will randomly sample 1000 of them.
             if group_samples.shape[0] > 5000:
                 np.random.seed(kwargs.get('seed', 42))
-                group_samples = group_samples[np.random.choice(group_samples.shape[0], 1000, replace = False)]
+                group_samples = group_samples[np.random.choice(group_samples.shape[0], 5000, replace = False)]
             # Instantiate an optimiser
             opt = OptimiseSplines(samples = group_samples, seed = seed)
             # Run optimisations
