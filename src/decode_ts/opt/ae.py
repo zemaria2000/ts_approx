@@ -217,7 +217,7 @@ class AEOpt:
         """
         
         self.study = optuna.create_study(direction = self.opt_direction, 
-                                         sampler = optuna.samplers.TPESampler(seed = self.configs.general_configs.seed, warn_independent_sampling = False),
+                                         sampler = optuna.samplers.TPESampler(seed = self.seed, warn_independent_sampling = False),
                                          pruner = optuna.pruners.MedianPruner(n_startup_trials = 10, n_warmup_steps = 5, interval_steps = 10),
                                          load_if_exists = False)
         self.study.optimize(self.objective, 

@@ -29,6 +29,9 @@ def load_configs():
     
     # Automatically creating the folders if they do not exist
     for folder in configs.folders.values():
+        # Preventing from creating folders on D: drive 
+        if "D:/" in folder:
+            continue
         folder_path = project_root / folder
         if not folder_path.exists():
             folder_path.mkdir(parents = True, exist_ok = True)
@@ -46,11 +49,10 @@ def get_logger(
     Example:
         logger = get_logger(__file__)
     """
-
     script_path = Path(script_file).resolve()
     script_name = script_path.stem
 
-    # By default, create logs/ beside utils.py
+    # Determine logs path
     if logs_dir is None:
         logs_path = Path(__file__).resolve().parent / "logs"
     else:
@@ -62,9 +64,18 @@ def get_logger(
     logger.setLevel(logging.DEBUG)
     logger.propagate = False
 
-    # Prevent duplicate handlers if get_logger() is called more than once
-    if not logger.handlers:
-        log_file = logs_path / f"{script_name}.log"
+    log_file = logs_path / f"{script_name}.log"
+
+    # Check if a file handler already exists pointing specifically to *this* target path
+    target_handler_exists = any(
+        isinstance(h, logging.FileHandler) and Path(h.baseFilename).resolve() == log_file.resolve()
+        for h in logger.handlers
+    )
+
+    # If it's not already pointing to the right file, set it up properly
+    if not target_handler_exists:
+        # Clear out any old/outdated file handlers so we don't write to the wrong folder
+        logger.handlers = [h for h in logger.handlers if not isinstance(h, logging.FileHandler)]
 
         file_handler = logging.FileHandler(
             log_file,
@@ -135,7 +146,7 @@ def handle_args(args: argparse.Namespace,
 
     args = deepcopy(args)
 
-    model_list = model_list if model_list is not None else list(base_bb_models(seed = configs.general_configs.seed).keys())
+    model_list = model_list if model_list is not None else list(base_bb_models(seed = 1).keys())
     ds_list = ds_list if ds_list is not None else yaml.safe_load(open(os.path.join(configs.folders.data, 'final_datasets.yaml'), 'r'))
 
     # handling model arguments

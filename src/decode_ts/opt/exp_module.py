@@ -289,7 +289,7 @@ class DecodeTSOpt:
         
         self.study = optuna.create_study(
             direction = 'maximize', 
-            sampler = optuna.samplers.TPESampler(seed = self.configs.general_configs.seed, warn_independent_sampling = False),
+            sampler = optuna.samplers.TPESampler(seed = self.seed, warn_independent_sampling = False),
             load_if_exists = False
             )
         
