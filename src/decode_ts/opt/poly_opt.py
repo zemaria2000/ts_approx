@@ -31,8 +31,9 @@ class PolyCreator:
             y_real = y_real[None, :]
         self.y_real = y_real
         self.t_step = t_step
-        self.t = np.arange(self.start_idx, self.end_idx + self.t_step, self.t_step)
-        self.u = self.t - self.start_idx
+        n_points = self.y_real.shape[1]
+        self.u = np.arange(n_points, dtype=float) * self.t_step
+        self.t = self.start_idx + self.u
         # Auxiliary flag to indicate whether we are working at the initial segment
         self.is_initial_segment = 1 if self.original_spline is None else 0
         # Defining the constraints for the optimisation process
