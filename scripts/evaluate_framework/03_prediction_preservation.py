@@ -61,6 +61,7 @@ if __name__ == '__main__':
 
         except Exception as e:
             logger.error(f"Error while loading information for dataset {ds_name} with seed {args.seed}: {e}")
+            continue
 
         logger.debug(f"Successfully loaded all necessary information for dataset {ds_name}")
 

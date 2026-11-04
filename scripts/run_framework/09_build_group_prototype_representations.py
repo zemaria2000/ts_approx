@@ -65,6 +65,9 @@ if __name__ == '__main__':
         sobol_decode_ts_preds = joblib.load(os.path.join(configs.folders.results, "decode_ts_predictions",ds_name.lower(), f"seed_{args.seed}", "sobol_info.joblib"))
         ess_decode_ts_preds = joblib.load(os.path.join(configs.folders.results, "decode_ts_predictions",ds_name.lower(), f"seed_{args.seed}", "ess_fit_info.joblib"))  # NOTE: just to retrieve the number of groups and the group labels for the fitting process, and given that the test sets may not have those
 
+        # Load the original decode_ts model for the dataset (to retrieve the original groupings)
+        decode_ts = joblib.load(os.path.join(configs.folders.models, ds_name.lower(), f"seed_{args.seed}", "decode_ts", f"decode_ts_model.joblib"))
+
         data_to_be_processed = Munch(
             real = Munch(
                 data = real_testX,
@@ -77,7 +80,16 @@ if __name__ == '__main__':
         )
 
         # Load spline hyperparameters for the dataset (from the 08_spline_opt.py script)
-        spline_hyperparams = joblib.load(os.path.join(configs.folders.optimisations, "spline_opt", ds_name.lower(), f"seed_{args.seed}", "spline_hyperparams.joblib"))
+        try:
+            spline_hyperparams = joblib.load(os.path.join(configs.folders.optimisations, "spline_opt", ds_name.lower(), f"seed_{args.seed}", "spline_hyperparams.joblib"))
+            default_params = False
+        except Exception as e:
+            logger.warning(f"Could not load spline hyperparameters for dataset {ds_name} and seed {args.seed}. Ensure that the 08_spline_opt.py script has been run. Error: {e}.\n Returning default hyperparameters")
+            spline_hyperparams = Munch()
+            spline_hyperparams.lin_seg_params = configs.spline_configs.lin_seg_configs
+            spline_hyperparams.spline_params = configs.spline_configs.spline_configs
+            default_params = True
+
 
         target_results_path = os.path.join(configs.folders.results, "prototype_representations", ds_name.lower(), f"seed_{args.seed}")
         os.makedirs(target_results_path, exist_ok = True)
@@ -114,7 +126,7 @@ if __name__ == '__main__':
 
                     # initialise the representations with nans, so that when I do the future analyses, I know that columns with zeros are the ones where no specific group representation was built!!
                     # retrieve, first, the number of original groups in the fit data
-                    num_original_groups = len(np.unique(ess_decode_ts_preds[model_name][group_combo]['group_labels']))
+                    num_original_groups = decode_ts[model_name][group_combo].base_paths.shape[0]
                     random_rep = np.full((num_original_groups, group_samples.shape[1]), np.nan)
                     mean_rep   = np.full((num_original_groups, group_samples.shape[1]), np.nan)
                     median_rep = np.full((num_original_groups, group_samples.shape[1]), np.nan)
@@ -122,9 +134,12 @@ if __name__ == '__main__':
                     spline_rep = np.full((num_original_groups, group_samples.shape[1]), np.nan)
                     individual_group_counts[model_name][group_combo] = np.zeros(num_original_groups, dtype = int)
 
-                    for label in np.unique(group_labels):
-                        
-                        lin_seg_params, spline_params = spline_hyperparams[model_name][group_combo][label]['hyperparams'].lin_seg_params, spline_hyperparams[model_name][group_combo][label]['hyperparams'].spline_params
+                    for label in np.unique(group_labels):   
+
+                        if default_params:
+                            lin_seg_params, spline_params = spline_hyperparams.lin_seg_params, spline_hyperparams.spline_params
+                        else:
+                            lin_seg_params, spline_params = spline_hyperparams[model_name][group_combo][label]['hyperparams'].lin_seg_params, spline_hyperparams[model_name][group_combo][label]['hyperparams'].spline_params
                         
                         # extract the samples only belonging to the specific label
                         label_samples = group_samples[group_labels == label]
