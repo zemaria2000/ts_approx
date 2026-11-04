@@ -166,14 +166,14 @@ class DecodeTSOpt:
         discrete_params = dict(y_grid = y_grid, chain_code_deg = chain_code_deg)
 
         # 2. KNN hyperparams 
-        n_neighbors = trial.suggest_categorical('n_neighbors', [5, 7, 9, 11, 13])
-        knn_metric = trial.suggest_categorical('knn_metric', ['euclidean', 'manhattan', 'minkowski'])
+        n_neighbors = trial.suggest_categorical('n_neighbors', [5, 9, 15, 21, 31])
+        knn_metric = trial.suggest_categorical('knn_metric', ['euclidean', 'manhattan'])
         knn_params = dict(n_neighbors = n_neighbors, metric = knn_metric)
 
         # 3. Top path selection hyperparams
         # NOTE: I'll keep for now the number of viterbi paths and prob_threshold as fixed params... Not that relevant
         # n_viterbi_paths = trial.suggest_categorical('n_viterbi_paths', [5, 10, 20, 50])
-        n_viterbi_paths = trial.suggest_categorical('n_viterbi_paths', [10])
+        n_viterbi_paths = 10
         w_dist_top_path = trial.suggest_float('w_dist_top_path', 0.2, 0.8, step = 0.1)
         penalty = trial.suggest_categorical('penalty', [0.1, 0.25, 0.5, 1.0, 2.0])
         top_path_metric = trial.suggest_categorical('top_path_metric', ['euclidean', 'manhattan', 'hamming'])
@@ -186,7 +186,7 @@ class DecodeTSOpt:
         # 4. Sample grouping
         group_metric = trial.suggest_categorical('group_metric', ['euclidean', 'manhattan', 'hamming'])
         w_dist_group = trial.suggest_float('w_dist_group', 0.2, 0.8, step = 0.1)
-        min_samples_per_group = trial.suggest_categorical('min_samples_per_group', [0.05])
+        min_samples_per_group = 0.02
         sample_grouping_params = dict(metric = group_metric, w_dist = w_dist_group, min_samples_per_group = min_samples_per_group)
 
         return discrete_params, top_path_params, knn_params, sample_grouping_params
@@ -340,7 +340,7 @@ class DecodeTSOpt:
             )
             store_hyperparams.hyperparams.path_selection = dict(
                 w_dist = self.study.best_trial.params['w_dist_top_path'],
-                n_viterbi_paths = self.study.best_trial.params['n_viterbi_paths'],
+                n_viterbi_paths = 10,
                 penalty = self.study.best_trial.params['penalty'],
                 metric = self.study.best_trial.params['top_path_metric'],
                 # N = 5
@@ -351,7 +351,7 @@ class DecodeTSOpt:
             store_hyperparams.hyperparams.grouping = dict(
                 metric = self.study.best_trial.params['group_metric'],
                 w_dist = self.study.best_trial.params['w_dist_group'],
-                min_samples_per_group = self.study.best_trial.params['min_samples_per_group'],
+                min_samples_per_group = 0.02,
             )
             if 'error' in store_hyperparams.hyperparams:
                 del store_hyperparams.hyperparams['error']     
