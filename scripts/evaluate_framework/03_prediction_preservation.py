@@ -28,7 +28,9 @@ if __name__ == '__main__':
 
     # initial configs
     configs = load_configs()
-    logger = get_logger(__file__, logs_dir = configs.folders.logs)
+    log_dir = os.path.join(configs.folders.logs, 'evaluation')
+    os.makedirs(log_dir, exist_ok = True)
+    logger = get_logger(__file__, logs_dir = log_dir)
 
     # handle the arguments
     args = handle_args(args = args, configs = configs)
@@ -39,7 +41,7 @@ if __name__ == '__main__':
     
     for ds_name in tqdm.tqdm(args.dataset, desc = 'Dataset'):
 
-        logger.info(f"Processing dataset: {ds_name}")    
+        logger.info(f"Processing dataset {ds_name} for seed {args.seed}")    
 
         try:
             # Loading all necessary information
@@ -60,6 +62,7 @@ if __name__ == '__main__':
         except Exception as e:
             logger.error(f"Error while loading information for dataset {ds_name} with seed {args.seed}: {e}")
 
+        logger.debug(f"Successfully loaded all necessary information for dataset {ds_name}")
 
         # Filtering the data to be processed, to make it easier to loop through and store the results
         data_to_be_processed = Munch(
@@ -72,23 +75,23 @@ if __name__ == '__main__':
         )
 
 
-        for data_type, representation_dict in data_to_be_processed.items():
+        for data_type, representation_dict in tqdm.tqdm(data_to_be_processed.items(), desc = 'Data types', leave = False):
 
-            logger.info(f"Processing {data_type} data")
+            logger.debug(f"Processing {data_type} data")
 
             representations = representation_dict.representations
 
             preds = Munch()
             concat_preds = Munch()
             
-            for model_name in tqdm.tqdm(args.model, desc = 'Models'):
+            for model_name in tqdm.tqdm(args.model, desc = 'Models', leave = False):
 
                 if model_name not in representations.keys():
                     logger.warning(f"Model {model_name} not found in the predictions for dataset {ds_name} and data type {data_type}. Skipping.")
                     continue
                 # load the black-box model
                 bb_model = joblib.load(os.path.join(configs.folders.models, ds_name.lower(), f"seed_{args.seed}", f"{model_name}.joblib"))
-                logger.info(f"Processing model: {model_name}")
+                logger.debug(f"Processing model: {model_name} for dataset {ds_name} and data type {data_type}")
 
                 preds[model_name] = Munch()
                 
@@ -101,13 +104,11 @@ if __name__ == '__main__':
                     rep_class = int(group_combo[1])
                     preds[model_name][rep_class] = Munch()
                     
-                    logger.info(f"Processing class combo: {group_combo}")
                     group_representations = representations[model_name][group_combo]
                     
                     for rep_type, rep in group_representations.items():
 
                         preds[model_name][rep_class][rep_type] = Munch()
-                        logger.info(f"Processing representation: {rep_type}")
 
                         # Drop possible arrays with nan values (which can happen in each representation, if no group is assigned with them)
                         rep = rep[~np.isnan(rep).any(axis = 1)]
@@ -159,6 +160,10 @@ if __name__ == '__main__':
                     })
                     df = pd.concat([df, aux_df], axis = 0, ignore_index = True)
 
+                logger.debug(f"Finished processing representation {rep_type} for model {model_name} and dataset {ds_name}")
+
+        logger.info(f"Finished processing dataset {ds_name} for seed {args.seed}\n")
+
     # Final additional analysis, where I group the results per model_name-representation_type, and create a global pooled accuracy metric, that summarises the results for all possible datasets
     pooled_df = df.groupby(['model', 'representation_type', 'data_type'], as_index = False)[['n_correct_preds', 'n_total_preds']].sum()
     pooled_df['pooled_accuracy'] = pooled_df['n_correct_preds'] / pooled_df['n_total_preds']
@@ -169,3 +174,5 @@ if __name__ == '__main__':
         group_df.to_csv(os.path.join(target_path, f'prediction_preservation_{name}.csv'), index = False)
     for name, group_df in pooled_df.groupby(['data_type']):
         group_df.to_csv(os.path.join(target_path, f'pooled_prediction_preservation_{name}.csv'), index = False)
+
+    logger.info(f"Finished processing all datasets for seed {args.seed}.\n\n\n")

@@ -63,7 +63,9 @@ def parse_args() -> argparse.Namespace:
 if __name__ == '__main__':
 
     configs = load_configs()
-    logger = get_logger(__file__, logs_dir = configs.folders.logs)
+    log_dir = os.path.join(configs.folders.logs, 'evaluation')
+    os.makedirs(log_dir, exist_ok = True)
+    logger = get_logger(__file__, logs_dir = log_dir)
     logger.info("Script started")
 
     args = parse_args()
@@ -86,8 +88,9 @@ if __name__ == '__main__':
 
     for ds_name in tqdm.tqdm(args.dataset, desc = 'Datasets'):
 
-        # Load all possible relevant information
-        
+        logger.info(f"Processing dataset: {ds_name}")
+
+        # Load all possible relevant information        
         try:
             # real and sobol test data
             _, _, _, _, testX, testY = load_processed_data(ds_name = ds_name.lower(), seed = args.seed, processed_data_path = configs.folders.data)
@@ -109,6 +112,7 @@ if __name__ == '__main__':
             logger.warning(f"Dataset {ds_name} has not yet been fully processed. Error: {e}\nSkipping analysis for the dataset")
             continue
 
+        logger.debug(f"Successfully loaded all relevant information for dataset {ds_name} with seed {args.seed}")
 
         data_to_be_processed = Munch(
             real = Munch(
@@ -125,9 +129,10 @@ if __name__ == '__main__':
             )
         )
 
+        logger.debug(f"Processing data for dataset {ds_name} with seed {args.seed}")
 
         # NOTE: automatically processing all the data types (real and sobol) in a single loop, to avoid code duplication (code will be quite big...)
-        for data_type, data_info in data_to_be_processed.items():
+        for data_type, data_info in tqdm.tqdm(data_to_be_processed.items(), desc = 'Data types', leave = False):
 
             # aux variables for processing
             data = data_info.data
@@ -135,11 +140,15 @@ if __name__ == '__main__':
             representations = data_info.representations
             group_counts = data_info.group_counts
 
-            for model_name in tqdm.tqdm(args.model, desc = 'Models'):
+            aux_average_class_combos_df = pd.DataFrame()
+            
+            for model_name in tqdm.tqdm(args.model, desc = 'Models', leave = False):
 
                 if model_name not in representations.keys():
                     logger.warning(f"Model {model_name} not found in the predictions for dataset {ds_name} and data type {data_type}. Skipping.")
                     continue
+
+                logger.debug(f"Processing model {model_name} for dataset {ds_name} and data type {data_type}")
 
                 for group_combo in representations[model_name].keys():
 
@@ -167,7 +176,7 @@ if __name__ == '__main__':
                         for sample_group in range(len(group_sample_count)):
 
                             if group_sample_count[sample_group] == 0:
-                                logger.warning(f"Group {group_combo} for model {model_name} and data type {data_type} has no samples in sample group {sample_group}. Skipping.")
+                                logger.warning(f"Group {group_combo} for model {model_name} and data type {data_type} has no samples in sample group {sample_group} for representation {rep_type}. Skipping.")
                                 continue
 
                             # 3.1. Direct metrics
@@ -226,10 +235,11 @@ if __name__ == '__main__':
                     per_group_aux.insert(2, 'model', model_name)
                     per_group_aux.insert(3, 'group_combo', str(group_combo))
 
+                    aux_average_class_combos_df = pd.concat([aux_average_class_combos_df, per_group_avg_aux], ignore_index=True)
                     avg_per_combo_df = pd.concat([avg_per_combo_df, per_group_avg_aux], ignore_index=True)
                     all_overall_df = pd.concat([all_overall_df, per_group_aux], ignore_index=True)
 
-            logger.info(f"Successfully processed dataset {ds_name} and model {model_name}")
+                logger.debug(f"Successfully processed dataset {ds_name} and model {model_name}, with data type {data_type}.")
 
             ## Creating the final averaged df across all class combos
             # first, create the group combo wieghts, that is, the number of samples belonging to each specific model-identified class/boundary class
@@ -237,27 +247,30 @@ if __name__ == '__main__':
                 model: {combo: np.sum(counts) for combo, counts in model_counts.items()}
                 for model, model_counts in group_counts.items()
             }
-            df = avg_per_combo_df.copy()
-            # Assing those as weights for the 
-            df['_weight'] = [
-                group_combo_weights[model][combo]
-                for model, combo in zip(df['model'], df['group_combo'])
-            ]
-            # grouping and conducting calculations     
-            group_cols = ['dataset', 'data_type', 'model', 'type', 'representation_type']
-            min_vals = df.groupby(group_cols)[min_cols].min()
-            max_vals = df.groupby(group_cols)[max_cols].max()
-            avg_vals = (
-                df.groupby(group_cols)[avg_cols]
-                .apply(lambda x: weighted_nan_average(
-                    x, df.loc[x.index, '_weight'].to_numpy()
-                ))
-            )
-            final_df = pd.concat([min_vals, max_vals, avg_vals], axis=1).reset_index()
-            # concatenating to the previous df
-            avg_df = pd.concat([avg_df, final_df], ignore_index = True)
+            df = aux_average_class_combos_df.copy()
+            if not df.empty:
+                # Assing those as weights for the 
+                df['_weight'] = [
+                    group_combo_weights[model][combo]
+                    for model, combo in zip(df['model'], df['group_combo'])
+                ]
+                # grouping and conducting calculations     
+                group_cols = ['dataset', 'data_type', 'model', 'type', 'representation_type']
+                min_vals = df.groupby(group_cols)[min_cols].min()
+                max_vals = df.groupby(group_cols)[max_cols].max()
+                avg_vals = (
+                    df.groupby(group_cols)[avg_cols]
+                    .apply(lambda x: weighted_nan_average(
+                        x, df.loc[x.index, '_weight'].to_numpy()
+                    ))
+                )
+                final_df = pd.concat([min_vals, max_vals, avg_vals], axis=1).reset_index()
+                # concatenating to the previous df
+                avg_df = pd.concat([avg_df, final_df], ignore_index = True)
 
-        logger.info(f"Successfully processed all models under dataset {ds_name}")
+            logger.debug(f"Successfully processed dataset {ds_name} with data type {data_type} and all models")
+
+        logger.info(f"Successfully processed all models under dataset {ds_name}\n")
 
 
 
