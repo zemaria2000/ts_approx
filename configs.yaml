@@ -31,10 +31,10 @@ encode_configs:
     activation: 'leaky_relu'
     dropout_rate: 0.0
     lr: 0.001
-    l1_reg: 0.0001
+    l1_reg: 0.0
     l2_reg: 0.0001
   fit_configs:
-    epochs: 1000
+    epochs: 20
     batch_size: 16
     validation_split: 0.2
     callbacks: 
@@ -106,14 +106,15 @@ baseline_opt_configs:
   patience: 20
 ae_opt_configs:
   n_trials: 10  # 1000
-  epochs: 50      # 50
+  epochs: 10      # 50
   patience: 5     # 5
   validation_split: 0.2
 spline_opt_configs:
-  n_trials: 200
+  n_trials: 5
   patience: 20
 explainability_opt_configs:
-  n_trials: 1000  # 1000
+  n_trials: 10  # 1000
+  patience: 25
 
 
 # Latent-space synthetic dataset sizes - defined after the analysis of the parameteric tests!!!
