@@ -14,7 +14,8 @@ def _load_ds_info():
     original_ds_path = configs.folders.datasets
 
     # Loading the df with information about the datasets
-    ds_info = pd.read_excel(os.path.join(original_ds_path, '..', "DataSummary.xlsx"))   
+    ds_info_path = os.path.join(original_ds_path, "DataSummary.xlsx")
+    ds_info = pd.read_excel(ds_info_path)
     # Processing the info df
     target_cols = ['Name', 'Train ', 'Test ', 'Class', 'Length']
     df = ds_info[target_cols]
@@ -37,7 +38,7 @@ def main():
     # Filter datasets based on performance and other criteria
     # loading the information about the datasets
     ds_info = _load_ds_info()
-    ds_info['Name'] = ds_info['Name'].map(lambda x: x.lower())
+    # ds_info['Name'] = ds_info['Name'].map(lambda x: x.lower())
 
     # application of filters
     filter1 = (ds_info['Class'] <= 5)
@@ -56,10 +57,14 @@ def main():
     
     # Storing info about the datasets to be used + their performance
     ds_to_use = ds_info[filters]['Name'].tolist()
-    ds_to_use = [ds.lower() for ds in ds_to_use]
+    ds_to_use_lower = [ds.lower() for ds in ds_to_use]
     ds_info.to_csv(os.path.join(results_path, 'dataset_selection_info.csv'), index = False)
     with open(os.path.join(configs.folders.data, 'final_datasets.yaml'), 'w') as f:
-        yaml.dump(ds_to_use, f)
+        yaml.dump(ds_to_use_lower, f)
+
+    name_mapping = dict(zip(ds_to_use_lower, ds_to_use))
+    with open(os.path.join(configs.folders.data, 'final_datasets_name_mapping.yaml'), 'w') as f:
+        yaml.dump(name_mapping, f)
 
     print(f'\nDataset selection completed with a total of {len(ds_to_use)} datasets selected for the experiments. Those are: {ds_to_use}')
 

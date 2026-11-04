@@ -33,7 +33,7 @@ if __name__ == "__main__":
     logger = get_logger(__file__, logs_dir = configs.folders.logs)
     with open(os.path.join(configs.folders.data, 'final_datasets.yaml'), 'r') as f:
         ds_list = yaml.safe_load(f)
-    model_dict = base_bb_models(seed = configs.general_configs.seed)
+    model_dict = base_bb_models(seed = args.seed)
     model_list = list(model_dict.keys())
 
     # handle the arguments
