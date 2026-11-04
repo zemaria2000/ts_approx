@@ -148,7 +148,7 @@ class AEOpt:
         # Regularisation
         l2_reg = trial.suggest_categorical("l2_reg", [1e-7, 1e-6, 1e-5, 1e-4])
         # Learning rate
-        lr = trial.suggest_categorical("lr", [1e-4, 5e-3, 1e-3])
+        lr = trial.suggest_categorical("lr", [1e-4, 5e-4, 1e-3])
 
         return {
             "hidden_layers": hidden_layers,
