@@ -18,6 +18,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("-s", "--seed", type=int, required=True, help = "Seed for reproducibility")
     parser.add_argument("-d", "--dataset", help = "Whether to use a specific dataset or all", required = True, type = str)
     parser.add_argument("-m", "--model", help = "Whether to use a specific model or all", required = True, type = str)
+    parser.add_argument("-r", "--representation", help = "Whether to use a specific representation or all", required = True, default = 'spline', type = str)
 
     return parser.parse_args()
 
@@ -29,6 +30,10 @@ if __name__ == '__main__':
     # handle the arguments - need to ensure that these are comprised of the correct datasets and models. This is just a more manual script, so we shuoldn't need to handle the args in the same way as the other scripts
     target_ds = args.dataset
     target_model = args.model
+
+    if args.representation not in ['spline', 'random', 'mean', 'median', 'medoid']:
+        print(f"Representation {args.representation} is not valid. Defaulting to None")
+        args.representation = None
 
 
     ####################################################################
@@ -100,7 +105,8 @@ if __name__ == '__main__':
         sobol_combo_samples = sobolX[sobol_combo_samples_idx]
         base_paths = decode_ts_model[class_combo].base_paths
 
-        spline_representations = sobol_representations[class_combo].spline
+        if args.representation is not None:
+            plot_representations = sobol_representations[class_combo][args.representation]
 
         # Sobol dataset grouping plot
         bin_centers = 0.5 * (y_bins[:-1] + y_bins[1:])
@@ -117,23 +123,24 @@ if __name__ == '__main__':
                     ax[label].plot(sample, color = plots.palettes.blue_palette[i%8], alpha = 0.5)
                 except:
                     ax.plot(sample, color = plots.palettes.blue_palette[i%8], alpha = 0.5)
-            
-            # Plot now the corresponding spline path
-            spline = spline_representations[label]
-            try:
-                ax[label].plot(spline, color = 'red', linewidth = 1, label = 'Spline approx.')
-            except:
-                ax.plot(spline, color = 'red', linewidth = 1, label = 'Spline approx.')
-            try: 
-                ax[label].set_title(f'Group {label} - Class Combo {class_combo}')
-                ax[label].legend()
-                # NOTE: This way, we can more clearly see the different groups and their corresponding base paths across classes
-                ax[label].set_ylim([synth_min - 0.1*(synth_max - synth_min), synth_max + 0.1*(synth_max - synth_min)])
-                ax[label].set_ylabel('Value')
-            except:
-                ax.set_title(f'Group {label} - Class Combo {class_combo}')
-                ax.legend()
-                ax.set_ylim([synth_min - 0.1*(synth_max - synth_min), synth_max + 0.1*(synth_max - synth_min)])
-                ax.set_ylabel('Value')
+
+            if args.represenatation is not None:
+                # Plot now the corresponding representation path
+                spline = plot_representations[label]
+                try:
+                    ax[label].plot(spline, color = 'red', linewidth = 1, label = args.representation)
+                except:
+                    ax.plot(spline, color = 'red', linewidth = 1, label = args.representation)
+                try: 
+                    ax[label].set_title(f'Group {label} - Class Combo {class_combo}')
+                    ax[label].legend()
+                    # NOTE: This way, we can more clearly see the different groups and their corresponding base paths across classes
+                    ax[label].set_ylim([synth_min - 0.1*(synth_max - synth_min), synth_max + 0.1*(synth_max - synth_min)])
+                    ax[label].set_ylabel('Value')
+                except:
+                    ax.set_title(f'Group {label} - Class Combo {class_combo}')
+                    ax.legend()
+                    ax.set_ylim([synth_min - 0.1*(synth_max - synth_min), synth_max + 0.1*(synth_max - synth_min)])
+                    ax.set_ylabel('Value')
             fig.supxlabel('Time')
         plt.tight_layout()         
