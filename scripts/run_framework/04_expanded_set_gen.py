@@ -69,7 +69,7 @@ if __name__ == '__main__':
                 seed = args.seed
 
             # Generate the ESS dataset
-            encoded_ess_dataset = ess_sampling(encoded_X = encoded_X,
+            encoded_ess_dataset, _ = ess_sampling(encoded_X = encoded_X,
                                        n_background_samples = n_back_samples,
                                        n_samples = n_samples,
                                        background_method = 'random',
