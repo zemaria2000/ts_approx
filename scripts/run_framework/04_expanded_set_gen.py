@@ -72,6 +72,7 @@ if __name__ == '__main__':
             encoded_ess_dataset = ess_sampling(encoded_X = encoded_X,
                                        n_background_samples = n_back_samples,
                                        n_samples = n_samples,
+                                       background_method = 'random',
                                        seed = seed)
             ess_dataset = decode_data(decoder, encoded_ess_dataset)
             logger.debug(f"Generated {ess_type} dataset for dataset {ds_name} with {n_samples} samples.")

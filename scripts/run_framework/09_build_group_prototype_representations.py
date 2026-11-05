@@ -65,9 +65,6 @@ if __name__ == '__main__':
         sobol_decode_ts_preds = joblib.load(os.path.join(configs.folders.results, "decode_ts_predictions",ds_name.lower(), f"seed_{args.seed}", "sobol_info.joblib"))
         ess_decode_ts_preds = joblib.load(os.path.join(configs.folders.results, "decode_ts_predictions",ds_name.lower(), f"seed_{args.seed}", "ess_fit_info.joblib"))  # NOTE: just to retrieve the number of groups and the group labels for the fitting process, and given that the test sets may not have those
 
-        # Load the original decode_ts model for the dataset (to retrieve the original groupings)
-        decode_ts = joblib.load(os.path.join(configs.folders.models, ds_name.lower(), f"seed_{args.seed}", "decode_ts", f"decode_ts_model.joblib"))
-
         data_to_be_processed = Munch(
             real = Munch(
                 data = real_testX,
@@ -126,7 +123,7 @@ if __name__ == '__main__':
 
                     # initialise the representations with nans, so that when I do the future analyses, I know that columns with zeros are the ones where no specific group representation was built!!
                     # retrieve, first, the number of original groups in the fit data
-                    num_original_groups = decode_ts[model_name][group_combo].base_paths.shape[0]
+                    num_original_groups = len(np.unique(ess_decode_ts_preds[model_name][group_combo]['group_labels']))
                     random_rep = np.full((num_original_groups, group_samples.shape[1]), np.nan)
                     mean_rep   = np.full((num_original_groups, group_samples.shape[1]), np.nan)
                     median_rep = np.full((num_original_groups, group_samples.shape[1]), np.nan)
