@@ -67,7 +67,8 @@ def ess_sampling(encoded_X: np.ndarray,
                  n_background_samples: int = 1000,
                  background_method: str = 'kmedoid',
                  n_samples: int = None, 
-                 seed: int = 127
+                 seed: int = 127,
+                 **ess_kwargs
     ):
         """
             Function that will apply the ESS sampling procedure to generate synthetic samples for the DECODE model.
@@ -98,26 +99,24 @@ def ess_sampling(encoded_X: np.ndarray,
         # applying the ESS sampling procedure
         index = ToroidalNN(seed = seed, backend = 'rust')
         sampler = LHCSampler(random_state = seed)
-        # sampler = FaissFlatL2NN(dimension = minmax_X.shape[1], seed = seed)
-        # min_max_ess_samples = esa(
-        #     samples = back_minmax,
-        #     bounds = feature_bounds,
-        #     n = n_samples,
-        #     nn_instance = sampler,
-        #     seed = seed
-        # )
         min_max_ess_samples = esa(
              samples = back_minmax,
              bounds = feature_bounds,
              n = n_samples,
-             search_mode = 'k-nn',
+             metric = ess_kwargs.get('metric', 'gaussian'),
+             search_mode = ess_kwargs.get('search_mode', 'k_nn'),
+             epochs = ess_kwargs.get('epochs', 1024),
+             batch_size = ess_kwargs.get('batch_size', None),
+             init_pool = ess_kwargs.get('init_pool', 1),
+             tol = ess_kwargs.get('tol', 1e-2),
              init_sampler = sampler,
-             index = index
+             index = index,
+             seed = seed
         )
 
         ess_samples = scaler.inverse_transform(min_max_ess_samples)
 
-        return ess_samples   # NOTE: in the encoded domain still!!
+        return ess_samples, admissible_indices[back_indices]   # NOTE: in the encoded domain still!!
 
 
 def sobol_sampling(encoded_X: np.array,
