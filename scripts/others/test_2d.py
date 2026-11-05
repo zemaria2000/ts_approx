@@ -3,33 +3,24 @@
 """
 
 import numpy as np
-import pandas as pd
 import yaml
-from decode_ts.utils import load_df, load_configs, load_processed_data, get_logger, base_bb_models, set_global_seed, handle_args
-from decode_ts.preprocessing import preprocess
 from copy import deepcopy
-from decode_ts.metrics import classification_metrics
 import os
-import joblib
-from copy import deepcopy
-import tqdm
-import argparse
+from decode_ts.utils import load_df, load_configs, base_bb_models, set_global_seed
+from decode_ts.preprocessing import preprocess
 from decode_ts.nn import build_sparse_ae
-from decode_ts.ess_sampler import sobol_sampling, ess_sampling
+from decode_ts.ess_sampler import ess_sampling
 from decode_ts.explanation_module import identify_boundary_samples, fit, predict
+from decode_ts.tree_approx import SplineSegment
 from decode_ts.plotting import Plots
 plots = Plots()
 import matplotlib.pyplot as plt
 from munch import Munch
 import seaborn as sns
-from decode_ts.tree_approx import SplineSegment
-from keras.models import load_model
 
 SEED = 27
 DS_NAME = 'italypowerdemand'
 MODEL_NAME = 'rocket'
-
-
 
 if __name__ == '__main__':
 
