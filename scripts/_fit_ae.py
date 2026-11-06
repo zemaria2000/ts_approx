@@ -8,7 +8,7 @@ from decode_ts.nn import build_sparse_ae
 import tqdm
 import argparse
 import os
-from keras.callbacks import EarlyStopping
+from keras.callbacks import EarlyStopping, ReduceLROnPlateau
 from keras.models import save_model
 
 
@@ -53,8 +53,7 @@ if __name__ == '__main__':
                validation_split = float(configs.encode_configs.fit_configs.validation_split),
                verbose = 1,
                shuffle = True,
-               callbacks = EarlyStopping(monitor = 'val_loss', patience = int(configs.encode_configs.fit_configs.callbacks.early_stopping.patience), restore_best_weights = True)
-               )
+               callbacks = [EarlyStopping(monitor = 'val_loss', patience = int(configs.encode_configs.fit_configs.callbacks.early_stopping.patience), restore_best_weights = True), ReduceLROnPlateau(monitor = 'val_loss', factor = 0.5, patience = 5, min_lr = 1e-6, mode = 'min', verbose = 1)])
         save_model(ae, os.path.join(model_path, 'autoencoder.keras'))
         np.save(os.path.join(results_path, 'dr_history.npy'), np.vstack((history.history['loss'], history.history['val_loss'])))
 
