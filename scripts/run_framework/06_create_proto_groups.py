@@ -10,6 +10,7 @@ from decode_ts.explanation_module import identify_boundary_samples, fit
 from munch import Munch
 import joblib
 import argparse
+import gc
 
 
 def parse_args() -> argparse.Namespace:
@@ -90,6 +91,10 @@ if __name__ == '__main__':
             # storing it
             joblib.dump(synth_boundary_samples_info, os.path.join(target_path, f"synth_boundary_samples_info.joblib"))  # NOTE: recursievly storing to prevent losing previous results in a for loop
             joblib.dump(explanation_info, os.path.join(target_path, "decode_ts_model.joblib"))
+
+            # Clearing memory
+            del bb_model, synthY, knn_ds_info, knn_model
+            gc.collect()
 
             logger.info(f"Successfully stored the prototype grouping base for dataset {ds_name} and model {model_name}")
 

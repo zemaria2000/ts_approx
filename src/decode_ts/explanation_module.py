@@ -99,7 +99,7 @@ def _compute_crowding_distance(samples: np.ndarray) -> np.ndarray:
     return distances
 
 
-def identify_boundary_samples(encoded_X, labels, knn_kwargs = None, min_proportion = 0.25, knn_model = None):
+def identify_boundary_samples(encoded_X, labels, knn_kwargs = None, min_proportion = 0.25, knn_model = None, batch_size: int = 2000):
 
     """
         Method to identify the boundary samples in the encoded synthetic dataset through KNN.
@@ -109,6 +109,7 @@ def identify_boundary_samples(encoded_X, labels, knn_kwargs = None, min_proporti
             - knn_kwargs (dict): dictionary of keyword arguments to be passed to the KNN model
             - min_proportion (float): minimum proportion of neighbours that should belong to a different class for a sample to be considered a boundary sample
             - knn_model: a pre-fitted KNN model (optional)
+            - batch_size (int): batch size for processing the samples in batches to avoid memory issues
         Returns:
             - boundary_samples_idx (np.ndarray): indices of the boundary samples in the encoded dataset
             - remaining_samples_idx (np.ndarray): indices of the remaining samples in the encoded dataset
@@ -125,29 +126,33 @@ def identify_boundary_samples(encoded_X, labels, knn_kwargs = None, min_proporti
         knn = KNN(**knn_kwargs)
         knn.fit(encoded_X, labels)
 
-    # Compute neighborhood class probabilities
-    probs = knn.predict_proba(encoded_X)
+    n_samples = len(encoded_X)
+    classes_per_row = []
+    dataset_info = dict()
 
-    # Identify supported classes for each sample
-    classes_per_row = [
-        tuple(knn.classes_[np.where(row >= min_proportion)[0]])
-        for row in probs
-    ]
+    # Process samples in batches to avoid memory issues
+    for start in range(0, n_samples, batch_size):
 
-    # Identify boundary samples
+        end = min(start + batch_size, n_samples)
+        probs = knn.predict_proba(encoded_X[start:end])
+        for local_idx, row in enumerate(probs):
+            idx = start + local_idx
+            class_combo = tuple(
+                knn.classes_[np.where(row >= min_proportion)[0]]
+            )
+            classes_per_row.append(class_combo)
+            if class_combo not in dataset_info:
+                dataset_info[class_combo] = {
+                    "count": 0,
+                    "indexes": []
+                }
+            dataset_info[class_combo]["count"] += 1
+            dataset_info[class_combo]["indexes"].append(idx)
+
     boundary_mask = np.array([len(classes) >= 2 for classes in classes_per_row])
+
     boundary_samples_idx = np.flatnonzero(boundary_mask)
     remaining_samples_idx = np.flatnonzero(~boundary_mask)
-
-    # Group samples by class combinations
-    dataset_info = {}
-
-    for idx, class_combo in enumerate(classes_per_row):
-        if class_combo not in dataset_info:
-            dataset_info[class_combo] = {'count': 0, 'indexes': []}
-
-        dataset_info[class_combo]['count'] += 1
-        dataset_info[class_combo]['indexes'].append(idx)
 
     return boundary_samples_idx, remaining_samples_idx, dataset_info, knn
 
@@ -176,7 +181,7 @@ def assign_to_grid(samples: np.ndarray,
             - y_bins (np.ndarray): array of shape (y_grid + 1, ) with the edges of the bins for the grid. This is the output of the create_position_grid function.
     """
     position_grid = np.digitize(samples, bins = y_bins) - 1   # -1 to convert from bin edges to cell indices
-    return position_grid
+    return position_grid.astype(np.int8, copy = False)
 
 def create_chain_code_encoding(samples: np.ndarray, deg: float = 30.):
     """
@@ -187,19 +192,21 @@ def create_chain_code_encoding(samples: np.ndarray, deg: float = 30.):
         Returns:
             - encoding (np.ndarray): Shape (N, T-1) with the chain code encoding of the paths based on the chosen angle
     """
-    t = np.arange(samples.shape[1])
-    t = np.repeat(t.reshape(1, -1), repeats=samples.shape[0], axis=0)
+    # NOTE: we are assuming that dt is always 1, to reduce computation burdens
+    # t = np.arange(samples.shape[1])
+    # t = np.repeat(t.reshape(1, -1), repeats=samples.shape[0], axis=0)
 
-    dt = np.diff(t, axis=1)
+    # dt = np.diff(t, axis=1)
     dy = np.diff(samples, axis=1)
-    angles = np.degrees(np.arctan2(dy, dt))
+    # angles = np.degrees(np.arctan2(dy, dt))
+    angles = np.degrees(np.arctan2(dy, 1.0))  
 
     # Bin boundaries centred around 0 degrees
     bins = np.arange(-90 + deg / 2, 90, deg)
 
     encoding = np.digitize(angles, bins=bins)
 
-    return encoding
+    return encoding.astype(np.int8, copy = False)
 
 def retrieve_path_probabilities(n_timesteps: int,
                                 position_grid: np.ndarray,
@@ -556,13 +563,12 @@ def fit(configs,
 
         # Retrieve combo samples
         combo_samples_idx = info['indexes']
-        combo_samples = synthX[combo_samples_idx]
         combo_samples_discrete_grid = synthX_position_grid[combo_samples_idx]
         combo_samples_chain_codes = synthX_chain_codes[combo_samples_idx]      
 
         # 2. COMPUTE TRANSITION PROBABILITIES + IDENTIFY TOP PATHS
         init_transition_probs, transition_probs = retrieve_path_probabilities(
-                n_timesteps = combo_samples.shape[1],
+                n_timesteps = synthX.shape[1],
                 position_grid = combo_samples_discrete_grid,
                 y_grid = explanation_hyperparams.discretization.y_grid
             )        
