@@ -18,12 +18,72 @@ import argparse
 from decode_ts.tree_approx import SplineSegment
 from sklearn.metrics import pairwise_distances
 from keras.models import load_model
+import numba as nb
 
-def _medoid_sample(X: np.ndarray, metric: str = 'manhattan'):
-    dists = pairwise_distances(X, metric = metric)
-    medoid_idx = np.argmin(np.sum(dists, axis = 1))
-    medoid_sample = X[medoid_idx]
-    return medoid_sample
+@nb.njit(parallel=True, cache=True, fastmath=True)
+def _row_sum_distances(X: np.ndarray, metric_mode: int) -> np.ndarray:
+    """
+    Computes row sums of pairwise distances in O(N) memory without allocating an (N, N) matrix.
+    metric_mode: 0 for 'manhattan', 1 for 'euclidean'
+    """
+    n, T = X.shape
+    row_sums = np.zeros(n, dtype=np.float64)
+
+    for i in nb.prange(n):
+        acc_row = 0.0
+        for j in range(n):
+            d = 0.0
+            for t in range(T):
+                diff = float(X[i, t]) - float(X[j, t])
+                if metric_mode == 0:
+                    d += abs(diff)
+                else:
+                    d += diff * diff
+
+            if metric_mode == 1:
+                acc_row += np.sqrt(d)
+            else:
+                acc_row += d
+
+        row_sums[i] = acc_row
+
+    return row_sums
+
+
+def _medoid_sample(X: np.ndarray, metric: str = 'manhattan', max_candidates: int | None = 5000) -> np.ndarray:
+    """
+    Finds the medoid sample using an O(N) memory parallel Numba kernel.
+    Optionally subsamples candidate medoids if N is extremely large (> 10k)
+    to prevent O(N^2) CPU time.
+    """
+    n = X.shape[0]
+    if n <= 1:
+        return X[0]
+
+    metric_map = {'manhattan': 0, 'euclidean': 1}
+    if metric not in metric_map:
+        raise ValueError(f"Unsupported metric: {metric}. Expected 'manhattan' or 'euclidean'.")
+
+    # If the group is exceptionally large (e.g. 50k - 80k samples),
+    # evaluating candidates against a representative subset saves minutes of CPU time
+    if max_candidates is not None and n > max_candidates:
+        rng = np.random.default_rng(42)
+        candidate_idx = rng.choice(n, size=max_candidates, replace=False)
+        X_sub = np.ascontiguousarray(X[candidate_idx], dtype=np.float64)
+        row_sums = _row_sum_distances(X_sub, metric_map[metric])
+        medoid_idx = candidate_idx[np.argmin(row_sums)]
+        return X[medoid_idx]
+
+    X_contig = np.ascontiguousarray(X, dtype=np.float64)
+    row_sums = _row_sum_distances(X_contig, metric_map[metric])
+    medoid_idx = np.argmin(row_sums)
+    return X[medoid_idx]
+
+# def _medoid_sample(X: np.ndarray, metric: str = 'manhattan'):
+#     dists = pairwise_distances(X, metric = metric)
+#     medoid_idx = np.argmin(np.sum(dists, axis = 1))
+#     medoid_sample = X[medoid_idx]
+#     return medoid_sample
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
