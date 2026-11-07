@@ -3,7 +3,7 @@
 """
 
 import os
-
+import numba as nb
 import numpy as np
 import pandas as pd
 from collections import Counter
@@ -244,6 +244,26 @@ def retrieve_path_probabilities(n_timesteps: int,
 
     return initial_probs, prob_matrix  
 
+# ---------------- retrieve_path_probabilities numba version ---------------- #
+@nb.njit(cache=True)
+def _transition_counts(grid, y_grid):
+    n, T = grid.shape
+    init = np.zeros(y_grid)
+    cnt = np.zeros((T - 1, y_grid, y_grid))
+    for i in range(n):
+        init[grid[i, 0]] += 1
+        for t in range(T - 1):
+            cnt[t, grid[i, t], grid[i, t + 1]] += 1
+    return init, cnt
+
+
+def retrieve_path_probabilities_nb(n_timesteps, position_grid, y_grid=10, alpha=0.1):
+    init, cnt = _transition_counts(position_grid, y_grid)
+    init = (init + alpha) / (init.sum() + alpha * y_grid)
+    sm = cnt + alpha
+    return init, sm / sm.sum(2, keepdims=True)
+
+###############################################################################
 
 def diverse_viterbi_paths(initial_probs: np.ndarray,
                           transition_probs: np.ndarray,
@@ -324,6 +344,51 @@ def diverse_viterbi_paths(initial_probs: np.ndarray,
 
     return np.array(found_paths), np.array(found_log_probs)
 
+# ---------------- diverse_viterbi_paths numba version---------------- #
+@nb.njit(cache=True)
+def _viterbi(log_init, log_trans):
+    Tm1, S, _ = log_trans.shape
+    scores = log_init.copy()
+    back = np.empty((Tm1, S), dtype=np.int64)
+    for t in range(Tm1):
+        new = np.full(S, -np.inf)
+        for j in range(S):
+            for i in range(S):
+                v = scores[i] + log_trans[t, i, j]
+                if v > new[j]:
+                    new[j] = v
+                    back[t, j] = i
+        scores = new
+    end = np.argmax(scores)
+    path = np.empty(Tm1 + 1, dtype=np.int64)
+    path[-1] = end
+    for t in range(Tm1 - 1, -1, -1):
+        path[t] = back[t, path[t + 1]]
+    return path, scores[end]
+
+
+@nb.njit(cache=True)
+def diverse_viterbi_paths_nb(initial_probs, transition_probs, n_paths, penalty, eps = 1e-8):
+    log_i = np.log(np.maximum(initial_probs, eps)); log_t = np.log(np.maximum(transition_probs, eps))
+    Tm1 = log_t.shape[0]
+    li, lt = log_i.copy(), log_t.copy()
+    paths = np.empty((n_paths, Tm1 + 1), dtype=np.int64)
+    lps = np.empty(n_paths)
+    k = 0
+    for _ in range(n_paths):
+        path, s = _viterbi(li, lt)
+        if not np.isfinite(s):
+            break
+        lp = log_i[path[0]]
+        for t in range(Tm1):
+            lp += log_t[t, path[t], path[t + 1]]
+        paths[k], lps[k] = path, lp
+        k += 1
+        li[path[0]] -= penalty
+        for t in range(Tm1):
+            lt[t, path[t], path[t + 1]] -= penalty
+    return paths[:k], lps[:k]
+##########################################################################
 
 def select_n_diverse_paths_greedy(paths: np.ndarray,
                                   log_probs: np.ndarray,
@@ -444,6 +509,44 @@ def sample_grouping(base_paths: np.ndarray,
         return assigned_groups, final_dists, dists, chain_dists
     
     return assigned_groups, final_dists
+
+# ---------------- sample_grouping numba version ---------------- #
+@nb.njit(parallel=True, cache=True, fastmath=True)
+def _pair_dists(samples, bases, metric):  # metric: 0 euclid, 1 manhattan, 2 hamming
+    n, T = samples.shape
+    k = bases.shape[0]
+    out = np.empty((n, k))
+    for i in nb.prange(n):
+        for j in range(k):
+            acc = 0.0
+            for t in range(T):
+                d = float(samples[i, t]) - float(bases[j, t])
+                if metric == 0:
+                    acc += d * d
+                elif metric == 1:
+                    acc += abs(d)
+                else:
+                    acc += d != 0.0
+            out[i, j] = np.sqrt(acc) if metric == 0 else (acc / T if metric == 2 else acc)
+    return out
+
+
+def sample_grouping_nb(base_paths, base_chain_codes, sample_paths, sample_chain_codes, metric='euclidean', w_path_dist=0.5, return_distances = False):
+    """
+        Sample grouping function using numba for performance
+    """
+    m = {'euclidean': 0, 'manhattan': 1, 'hamming': 2}[metric]
+    d = _pair_dists(sample_paths, base_paths, m)
+    c = _pair_dists(sample_chain_codes, base_chain_codes, m)
+    nd = (d - d.min(1, keepdims=True)) / (d.max(1, keepdims=True) - d.min(1, keepdims=True) + 1e-8)
+    nc = (c - c.min(1, keepdims=True)) / (c.max(1, keepdims=True) - c.min(1, keepdims=True) + 1e-8)
+    f = w_path_dist * nd + (1 - w_path_dist) * nc
+    if return_distances:
+        return np.argmin(f, 1), f, d, c
+    return np.argmin(f, 1), f
+
+##################################################################
+
 
 def correct_groups(groups: np.ndarray,
                      n_base_paths: int,
@@ -567,12 +670,12 @@ def fit(configs,
         combo_samples_chain_codes = synthX_chain_codes[combo_samples_idx]      
 
         # 2. COMPUTE TRANSITION PROBABILITIES + IDENTIFY TOP PATHS
-        init_transition_probs, transition_probs = retrieve_path_probabilities(
+        init_transition_probs, transition_probs = retrieve_path_probabilities_nb(
                 n_timesteps = synthX.shape[1],
                 position_grid = combo_samples_discrete_grid,
                 y_grid = explanation_hyperparams.discretization.y_grid
             )        
-        top_paths, top_log_probs = diverse_viterbi_paths(
+        top_paths, top_log_probs = diverse_viterbi_paths_nb(
                 initial_probs = init_transition_probs,
                 transition_probs = transition_probs,
                 n_paths = explanation_hyperparams.path_selection.n_viterbi_paths,
@@ -597,7 +700,7 @@ def fit(configs,
             )
 
         # 5. CLUSTER EACH INDIVIDUAL SAMPLE
-        groups, distances = sample_grouping(
+        groups, distances = sample_grouping_nb(
                 base_paths = top_diverse_paths,
                 base_chain_codes = top_diverse_paths_chain_codes,
                 sample_paths = combo_samples_discrete_grid,
@@ -694,7 +797,7 @@ def predict(explanation_info: Union[dict, Munch],
                 )
 
             # 2. ASSIGN EACH SAMPLE TO THE CLOSEST GROUP
-            _, distances = sample_grouping(
+            _, distances = sample_grouping_nb(
                     base_paths = base_paths,
                     base_chain_codes = base_chain_codes,
                     sample_paths = combo_samples_discrete_grid,
