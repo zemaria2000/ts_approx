@@ -8,7 +8,7 @@ import os
 import yaml
 from pathlib import Path
 import logging
-
+import tqdm
 from sktime.classification.kernel_based import RocketClassifier
 from sktime.classification.interval_based import TimeSeriesForestClassifier
 from sklearn.linear_model import LogisticRegression
@@ -282,8 +282,10 @@ def base_bb_models(seed: int = 42):
     # Black-box model list - configs
     bb_models = {
             'rocket': RocketClassifier(rocket_transform = 'minirocket',
-                                random_state = seed),
-            'stsf': TimeSeriesForestClassifier(random_state = seed),
+                                random_state = seed,
+                                n_jobs = -1),
+            'stsf': TimeSeriesForestClassifier(random_state = seed,
+                                               n_jobs = -1),
             'logreg': LogisticRegression(max_iter = 100,
                                                     penalty = None,
                                                     random_state = seed
@@ -312,12 +314,57 @@ def load_synthetic_dataset(ds_name: str,
 
     return synthX, synth_encodedX
 
-def batch_predict(model, X, batch_size: int = 2000):
+def batch_predict(model, X, batch_size: int = 5000):
     """
         Function to predict the labels of the data in batches to avoid memory issues
     """
     y = np.empty((X.shape[0],), dtype=np.int64)
-    for start in range(0, X.shape[0], batch_size):
+    for start in tqdm.tqdm(range(0, X.shape[0], batch_size), desc = "Batch Predicting", unit = "batch"):
         end = min(start + batch_size, X.shape[0])
         y[start:end] = model.predict(X[start:end])
     return y
+
+
+def get_or_predict(model, model_name: str, X: np.ndarray, npz_path: str | Path, batch_size: int = 2000, dtype: np.dtype = np.int8, logger: logging.Logger | None = None) -> np.ndarray:
+    """
+    Retrieves predictions for `model_name` from a compressed .npz archive if available.
+    Otherwise, computes predictions via `batch_predict`, adds/updates them in the .npz archive, and returns the predicted labels.
+
+    Args:
+        model: Fitted black-box model implementing a `.predict()` method.
+        model_name: Name of the model (key in the .npz archive).
+        X: Input samples array of shape (N, ...).
+        npz_path: File path to the .npz archive.
+        batch_size: Batch size for `batch_predict` (default: 2000).
+        dtype: Data type for storing predicted labels (default: np.int64).
+        logger: Optional logger for info/debug messages.
+
+    Returns:
+        np.ndarray: Predicted labels for X.
+    """
+    npz_path = str(npz_path)
+    if not npz_path.endswith(".npz"):
+        npz_path += ".npz"
+
+    all_preds = {}
+    if os.path.exists(npz_path):
+        with np.load(npz_path) as data:
+            if model_name in data.files:
+                if logger:
+                    logger.debug(f"Loaded cached predictions for '{model_name}' from {npz_path}")
+                return data[model_name]
+            # Load existing predictions to preserve them when updating the archive
+            all_preds = {k: data[k] for k in data.files}
+
+    if logger:
+        logger.info(f"Computing predictions for '{model_name}' on {X.shape[0]} samples (batch_size={batch_size})")
+
+    preds = batch_predict(model = model, X = X, batch_size = batch_size).astype(dtype)
+    all_preds[model_name] = preds
+
+    os.makedirs(os.path.dirname(os.path.abspath(npz_path)), exist_ok=True)
+    np.savez_compressed(npz_path, **all_preds)
+    if logger:
+        logger.debug(f"Saved predictions for '{model_name}' to {npz_path}")
+
+    return preds

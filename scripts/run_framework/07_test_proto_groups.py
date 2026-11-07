@@ -4,7 +4,7 @@
 
 import numpy as np
 import pandas as pd
-from decode_ts.utils import load_configs, load_explanation_hyperparams, set_global_seed, get_logger, handle_args, load_processed_data, decode_data, batch_predict
+from decode_ts.utils import get_or_predict, load_configs, load_explanation_hyperparams, set_global_seed, get_logger, handle_args, load_processed_data, decode_data, batch_predict
 from decode_ts.explanation_module import identify_boundary_samples, predict
 from munch import Munch
 import joblib
@@ -86,10 +86,12 @@ if __name__ == '__main__':
                 # specifif target info object for model
                 explanation_info = decode_ts_model[model_name]
 
-                # create labels with bb model
-                ess_fitY = batch_predict(model = bb_model, X = ess_fitX, batch_size = 2000)
-                sobol_testY = batch_predict(model = bb_model, X = sobol_testX, batch_size = 2000)
-                real_testY = batch_predict(model = bb_model, X = real_testX, batch_size = 2000)
+                # Either simply predicting or retrieving the predictions for the datasets
+                preds_path = os.path.join(configs.folders.data, ds_name.lower(), f"seed_{args.seed}")
+                ess_fitY = get_or_predict(model = bb_model, model_name = model_name, X = ess_fitX, npz_path = os.path.join(preds_path, "ess_fit_preds.npz"), batch_size = 5000)
+                sobol_testY = get_or_predict(model = bb_model, model_name = model_name, X = sobol_testX, npz_path = os.path.join(preds_path, "sobol_test_preds.npz"), batch_size = 5000)
+                real_testY = get_or_predict(model = bb_model, model_name = model_name, X = real_testX, npz_path = os.path.join(preds_path, "real_test_preds.npz"), batch_size = 5000)
+
 
                 ##############################################################
                 ################## 3. CONDUCT EXPLANATIONS ###################

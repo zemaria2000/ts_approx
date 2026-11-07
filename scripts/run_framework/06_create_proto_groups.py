@@ -5,7 +5,7 @@
 import numpy as np
 import os
 import tqdm
-from decode_ts.utils import load_configs, load_explanation_hyperparams, get_logger, set_global_seed, handle_args, decode_data, batch_predict
+from decode_ts.utils import load_configs, load_explanation_hyperparams, get_logger, set_global_seed, handle_args, decode_data, batch_predict, get_or_predict
 from decode_ts.explanation_module import identify_boundary_samples, fit
 from munch import Munch
 import joblib
@@ -64,8 +64,9 @@ if __name__ == '__main__':
 
             # Load the black-box fitted model + label the synth dataset
             bb_model = joblib.load(os.path.join(configs.folders.models, ds_name.lower(), f"seed_{args.seed}", f"{model_name}.joblib"))
-            # predicting in batches to avoid memory issues
-            synthY = batch_predict(model = bb_model, X = synthX, batch_size = 2000)
+            # loading the predictions/predicting in batches to avoid memory issues
+            ess_fit_preds_path = os.path.join(configs.folders.data, ds_name.lower(), f"seed_{args.seed}", f'ess_fit_preds.npz')
+            synthY = get_or_predict(model = bb_model, model_name = model_name, X = synthX, npz_path = ess_fit_preds_path, batch_size = 5000)
 
 
             # Initially fit the KNN model to identify the boundary samples, and have a fitted knn instance that can be re-used (won't store it for now: it is a deterministic model, it will always output the same result, and can be easily/rapidly created)
