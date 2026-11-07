@@ -681,7 +681,6 @@ def fit(configs,
                 n_paths = explanation_hyperparams.path_selection.n_viterbi_paths,
                 eps = float(configs.general_configs.eps),
                 penalty = explanation_hyperparams.path_selection.penalty,
-                show_progress = False
             )      
 
         # 3. COMPUTE THE N MOST DIVERSE ONES TO BE USED AS THE "CENTROIDS"
