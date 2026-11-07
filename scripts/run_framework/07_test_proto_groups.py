@@ -4,7 +4,7 @@
 
 import numpy as np
 import pandas as pd
-from decode_ts.utils import load_configs, load_explanation_hyperparams, set_global_seed, get_logger, handle_args, load_processed_data
+from decode_ts.utils import load_configs, load_explanation_hyperparams, set_global_seed, get_logger, handle_args, load_processed_data, decode_data, batch_predict
 from decode_ts.explanation_module import identify_boundary_samples, predict
 from munch import Munch
 import joblib
@@ -45,26 +45,27 @@ if __name__ == '__main__':
 
         logger.info(f"Processing dataset: {ds_name}")
 
+        # autoencoder for decompressing the encoded datasets
+        ae = load_model(os.path.join(configs.folders.models, ds_name.lower(), f"seed_{args.seed}", 'autoencoder.keras'))
+        decoder = ae.get_layer('decoder')
+        encoder = ae.get_layer('encoder')
         # ess fit data + sobol test data + real test data
-        ess_fit_data = np.load(os.path.join(configs.folders.data, ds_name.lower(), f"seed_{args.seed}", f'ess_fit_dataset.npz'))
-        ess_fitX = ess_fit_data['synthX']
-        ess_fitX_encoded = ess_fit_data['synth_encodedX']
-        sobol_test_data = np.load(os.path.join(configs.folders.data, ds_name.lower(), f"seed_{args.seed}", f'sobol_dataset.npz'))
-        sobol_testX = sobol_test_data['synthX']
-        sobol_testX_encoded = sobol_test_data['synth_encodedX']
+        ess_fitX_encoded = np.load(os.path.join(configs.folders.data, ds_name.lower(), f"seed_{args.seed}", f'ess_fit_encoded_dataset.npy'))
+        ess_fitX = decode_data(decoder, ess_fitX_encoded)
+        sobol_testX_encoded = np.load(os.path.join(configs.folders.data, ds_name.lower(), f"seed_{args.seed}", f'sobol_encoded_dataset.npy'))
+        sobol_testX = decode_data(decoder, sobol_testX_encoded)
         _, _, _, _, real_testX, _ = load_processed_data(ds_name = ds_name, seed = args.seed, processed_data_path = configs.folders.data)
         # load the explanation model
         decode_ts_model = joblib.load(os.path.join(configs.folders.models, ds_name.lower(), f"seed_{args.seed}", "decode_ts", "decode_ts_model.joblib"))
         # load the explanation hyperparams
         exp_hyperparams = load_explanation_hyperparams(configs = configs, ds_name = ds_name, seed = args.seed)
-        # load the autoencoder 
-        ae = load_model(os.path.join(configs.folders.models, ds_name.lower(), f"seed_{args.seed}", "autoencoder.keras"))
-        encoder = ae.get_layer('encoder')
         # Create the encoded version of the real dataset
         real_testX_encoded = encoder.predict(real_testX, verbose = 0)
 
         target_results_path = os.path.join(configs.folders.results, "decode_ts_predictions", ds_name.lower(), f"seed_{args.seed}")
         os.makedirs(target_results_path, exist_ok = True)
+
+        del ae, decoder, encoder
 
         sobol_info = Munch()
         real_info = Munch()
@@ -86,9 +87,9 @@ if __name__ == '__main__':
                 explanation_info = decode_ts_model[model_name]
 
                 # create labels with bb model
-                ess_fitY = bb_model.predict(ess_fitX)
-                sobol_testY = bb_model.predict(sobol_testX)
-                real_testY = bb_model.predict(real_testX)
+                ess_fitY = batch_predict(model = bb_model, X = ess_fitX, batch_size = 2000)
+                sobol_testY = batch_predict(model = bb_model, X = sobol_testX, batch_size = 2000)
+                real_testY = batch_predict(model = bb_model, X = real_testX, batch_size = 2000)
 
                 ##############################################################
                 ################## 3. CONDUCT EXPLANATIONS ###################

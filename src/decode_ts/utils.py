@@ -262,17 +262,17 @@ def load_baseline_hyperparams(configs, ds_name: str, model_name: str, path = Non
     return hyperparams
 
 
-def encode_data(encoder, X):
+def encode_data(encoder, X, batch_size: int = 2000):
     """
         Function to encode the data using the encoder part of the autoencoder model
     """
-    return encoder.predict(X)
+    return encoder.predict(X, batch_size = batch_size)
 
-def decode_data(decoder, encoded_X):
+def decode_data(decoder, encoded_X, batch_size: int = 2000):
     """
         Function to decode the data using the decoder part of the autoencoder model
     """
-    return decoder.predict(encoded_X)
+    return decoder.predict(encoded_X, batch_size = batch_size)
 
 def base_bb_models(seed: int = 42):
     """
@@ -311,3 +311,13 @@ def load_synthetic_dataset(ds_name: str,
     synth_encodedX = np.load(os.path.join(processed_data_path, ds_name.lower(), f'{test_dataset}_dataset.npz'))['synth_encodedX']
 
     return synthX, synth_encodedX
+
+def batch_predict(model, X, batch_size: int = 2000):
+    """
+        Function to predict the labels of the data in batches to avoid memory issues
+    """
+    y = np.empty((X.shape[0],), dtype=np.int64)
+    for start in range(0, X.shape[0], batch_size):
+        end = min(start + batch_size, X.shape[0])
+        y[start:end] = model.predict(X[start:end])
+    return y

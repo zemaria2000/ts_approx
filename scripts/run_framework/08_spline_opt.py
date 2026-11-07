@@ -6,11 +6,12 @@ import numpy as np
 import tqdm
 import os
 import yaml
-from decode_ts.utils import load_configs, get_logger, handle_args, set_global_seed
+from decode_ts.utils import decode_data, load_configs, get_logger, handle_args, set_global_seed
 from munch import Munch
 import joblib
 import argparse
 from decode_ts.opt.spline_opt import run_optimisation
+from keras.models import load_model
 
 
 def parse_args() -> argparse.Namespace:
@@ -44,10 +45,12 @@ if __name__ == '__main__':
         ################ 1. LOAD RELEVANT INFORMATION ################
         ##############################################################
 
+        ae = load_model(os.path.join(configs.folders.models, ds_name.lower(), f"seed_{args.seed}", 'autoencoder.keras'))
+        decoder = ae.get_layer('decoder')
         # optimisation set (the ess fit set)
-        opt_data = np.load(os.path.join(configs.folders.data, ds_name.lower(), f"seed_{args.seed}", f'ess_fit_dataset.npz'))
-        essX = opt_data['synthX']
-        essX_encoded = opt_data['synth_encodedX']
+        essX_encoded = np.load(os.path.join(configs.folders.data, ds_name.lower(), f"seed_{args.seed}", f'ess_fit_encoded_dataset.npy'))
+        essX = decode_data(decoder, essX_encoded)
+        del ae, decoder
 
         # load results for the ess fit set (from the 07_test_proto_groups.py script)
         decode_ts_preds = joblib.load(os.path.join(configs.folders.results, "decode_ts_predictions", ds_name.lower(), f"seed_{args.seed}", "ess_fit_info.joblib"))

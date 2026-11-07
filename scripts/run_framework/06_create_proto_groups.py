@@ -5,12 +5,13 @@
 import numpy as np
 import os
 import tqdm
-from decode_ts.utils import load_configs, load_explanation_hyperparams, get_logger, set_global_seed, handle_args
+from decode_ts.utils import load_configs, load_explanation_hyperparams, get_logger, set_global_seed, handle_args, decode_data, batch_predict
 from decode_ts.explanation_module import identify_boundary_samples, fit
 from munch import Munch
 import joblib
 import argparse
 import gc
+from keras.models import load_model
 
 
 def parse_args() -> argparse.Namespace:
@@ -39,9 +40,12 @@ if __name__ == '__main__':
         logger.info(f"Processing dataset: {ds_name}")    
         
         # Loading all necessary information
-        synth_data = np.load(os.path.join(configs.folders.data, ds_name.lower(), f"seed_{args.seed}", f'ess_fit_dataset.npz')) 
-        synthX, synth_encodedX = synth_data['synthX'], synth_data['synth_encodedX']
+        synth_encodedX = np.load(os.path.join(configs.folders.data, ds_name.lower(), f"seed_{args.seed}", f'ess_fit_encoded_dataset.npy')) 
+        ae = load_model(os.path.join(configs.folders.models, ds_name.lower(), f"seed_{args.seed}", 'autoencoder.keras'))
+        decoder = ae.get_layer('decoder')
+        synthX = decode_data(decoder, synth_encodedX)
         exp_hyperparams = load_explanation_hyperparams(configs = configs, ds_name = ds_name, seed = args.seed)
+        del ae, decoder
 
         target_path = os.path.join(configs.folders.models, ds_name.lower(), f"seed_{args.seed}", "decode_ts")
         os.makedirs(target_path, exist_ok = True)
@@ -60,7 +64,8 @@ if __name__ == '__main__':
 
             # Load the black-box fitted model + label the synth dataset
             bb_model = joblib.load(os.path.join(configs.folders.models, ds_name.lower(), f"seed_{args.seed}", f"{model_name}.joblib"))
-            synthY = bb_model.predict(synthX)
+            # predicting in batches to avoid memory issues
+            synthY = batch_predict(model = bb_model, X = synthX, batch_size = 2000)
 
 
             # Initially fit the KNN model to identify the boundary samples, and have a fitted knn instance that can be re-used (won't store it for now: it is a deterministic model, it will always output the same result, and can be easily/rapidly created)

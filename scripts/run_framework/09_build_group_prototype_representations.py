@@ -11,12 +11,13 @@
 import numpy as np
 import tqdm
 import os
-from decode_ts.utils import load_configs, get_logger, handle_args, set_global_seed, load_processed_data
+from decode_ts.utils import decode_data, load_configs, get_logger, handle_args, set_global_seed, load_processed_data
 from munch import Munch
 import joblib
 import argparse
 from decode_ts.tree_approx import SplineSegment
 from sklearn.metrics import pairwise_distances
+from keras.models import load_model
 
 def _medoid_sample(X: np.ndarray, metric: str = 'manhattan'):
     dists = pairwise_distances(X, metric = metric)
@@ -55,11 +56,16 @@ if __name__ == '__main__':
         ################ 1. LOAD RELEVANT INFORMATION ################
         ##############################################################
 
+        # autoencoder for decompressing the encoded datasets
+        ae = load_model(os.path.join(configs.folders.models, ds_name.lower(), f"seed_{args.seed}", 'autoencoder.keras'))
+        decoder = ae.get_layer('decoder')
+
         # Real + Sobol test data + Fit data
         _, _, _, _, real_testX, _ = load_processed_data(ds_name = ds_name, seed = args.seed, processed_data_path = configs.folders.data)
-        sobol_test_data = np.load(os.path.join(configs.folders.data, ds_name.lower(), f"seed_{args.seed}", f'sobol_dataset.npz'))
-        sobol_testX = sobol_test_data['synthX']
-        
+        sobol_testX_encoded = np.load(os.path.join(configs.folders.data, ds_name.lower(), f"seed_{args.seed}", f'sobol_encoded_dataset.npy'))
+        sobol_testX = decode_data(decoder, sobol_testX_encoded)
+        del ae, decoder
+
         # Prediction information for the two sets of data (with the group labels which is the most important)
         real_decode_ts_preds = joblib.load(os.path.join(configs.folders.results, "decode_ts_predictions",ds_name.lower(), f"seed_{args.seed}", "real_info.joblib"))
         sobol_decode_ts_preds = joblib.load(os.path.join(configs.folders.results, "decode_ts_predictions",ds_name.lower(), f"seed_{args.seed}", "sobol_info.joblib"))

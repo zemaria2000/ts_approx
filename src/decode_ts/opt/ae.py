@@ -191,7 +191,7 @@ class AEOpt:
                                                            patience = self.fit_kwargs.get('patience', int(self.configs.ae_opt_configs.patience) if hasattr(self.configs.ae_opt_configs, 'patience') else 10),
                                                            restore_best_weights = True)])
             # Evaluating the predictions
-            preds = model.predict(self.testX)
+            preds = model.predict(self.testX, batch_size = 2000)
             score = self.obj_function(self.testX, preds)
             keras.backend.clear_session()
             if trial.should_prune():

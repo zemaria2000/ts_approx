@@ -9,7 +9,7 @@ from sklearn.model_selection import train_test_split
 import yaml
 from munch import Munch
 import optuna
-from decode_ts.utils import load_configs, make_serializable, load_processed_data, get_logger, encode_data, decode_data, base_bb_models
+from decode_ts.utils import load_configs, make_serializable, load_processed_data, get_logger, encode_data, decode_data, base_bb_models, batch_predict
 from decode_ts.explanation_module import identify_boundary_samples, fit, predict
 from sklearn.metrics import silhouette_score
 import argparse
@@ -18,6 +18,7 @@ import joblib
 from copy import deepcopy
 warnings.filterwarnings("ignore", module="sklearn")
 import logging
+from keras.models import load_model
 
 
 def parse_args() -> argparse.Namespace:
@@ -120,12 +121,17 @@ class DecodeTSOpt:
             joblib.dump(self.bb_model, model_path)
 
 
-        # 3. Load the synthetic dataset that was previously created
-        synth_data = np.load(os.path.join(self.configs.folders.data, self.ds_name.lower(), f"seed_{self.seed}", f'ess_opt_dataset.npz'))
+        # 3. Load the encoded dataset that was previously created and decode it
+        encoded_data = np.load(os.path.join(self.configs.folders.data, self.ds_name.lower(), f"seed_{self.seed}", f'ess_opt_encoded_dataset.npy'))
+        ae = load_model(os.path.join(self.configs.folders.models, self.ds_name.lower(), f"seed_{self.seed}", 'autoencoder.keras'))
+        decoder = ae.get_layer('decoder')
+        synth_data = decode_data(decoder, encoded_data)
         self.synthX = synth_data['synthX']
         self.synth_encodedX = synth_data['synth_encodedX']
         # Label the synthetic dataset with the black-box model
-        self.synthY = self.bb_model.predict(self.synthX)
+        self.synthY = batch_predict(model = self.bb_model, X = self.synthX, batch_size = 2000)
+
+        del ae, decoder, synth_data, encoded_data
 
 
     def _choose_stratified_split(self, X, y, max_samples = 5000):

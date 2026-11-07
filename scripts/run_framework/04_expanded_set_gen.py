@@ -74,14 +74,10 @@ if __name__ == '__main__':
                                        n_samples = n_samples,
                                        background_method = 'random',
                                        seed = seed)
-            ess_dataset = decode_data(decoder, encoded_ess_dataset)
             logger.debug(f"Generated {ess_type} dataset for dataset {ds_name} with {n_samples} samples.")
 
             # store the ESS dataset
-            np.savez(os.path.join(target_data_path, f"{ess_type}_dataset.npz"), 
-                     synthX = ess_dataset, 
-                     synth_encodedX = encoded_ess_dataset,
-                     allow_pickle = True)
+            np.save(os.path.join(target_data_path, f"{ess_type}_encoded_dataset.npy"), encoded_ess_dataset.astype(np.float32), allow_pickle = True)
 
             logger.info(f"Stored {ess_type} dataset for dataset: {ds_name}.")
 
@@ -92,16 +88,12 @@ if __name__ == '__main__':
 
         # Generate the Sobol dataset
         encoded_sobol_dataset = sobol_sampling(encoded_X = encoded_X,
-                                               n_samples = 1000,
+                                               n_samples = configs.synth_ds_sizes['sobol_test'],
                                                seed = args.seed)
-        sobol_dataset = decode_data(decoder, encoded_sobol_dataset)
-        logger.debug(f"Generated Sobol dataset for dataset {ds_name} with 1000 samples.")
+        logger.debug(f"Generated Sobol dataset for dataset {ds_name} with {configs.synth_ds_sizes['sobol_test']} samples.")
 
         # store the Sobol dataset
-        np.savez(os.path.join(target_data_path, f"sobol_dataset.npz"), 
-                 synthX = sobol_dataset, 
-                 synth_encodedX = encoded_sobol_dataset,
-                 allow_pickle = True)
+        np.save(os.path.join(target_data_path, f"sobol_encoded_dataset.npy"), encoded_sobol_dataset.astype(np.float32), allow_pickle = True)
 
         logger.info(f"Stored Sobol dataset for dataset: {ds_name}.")
 

@@ -31,17 +31,19 @@ if __name__ == "__main__":
     # initial configs
     configs = load_configs()
     logger = get_logger(__file__, logs_dir = configs.folders.logs)
-    with open(os.path.join(configs.folders.data, 'final_datasets.yaml'), 'r') as f:
-        ds_list = yaml.safe_load(f)
     model_dict = base_bb_models(seed = args.seed)
-    model_list = list(model_dict.keys())
 
     # handle the arguments
-    args = handle_args(args = args, configs = configs, ds_list = ds_list, model_list = model_list)        
-
-    metrics_df = pd.DataFrame()
+    args = handle_args(args = args, configs = configs)        
+    
     results_path = os.path.join(configs.folders.results, 'baseline_metrics', f"seed_{args.seed}")
     os.makedirs(results_path, exist_ok = True)
+    # try to load a previous metrics file if it exists, otherwise we create a new one
+    if os.path.exists(os.path.join(results_path, 'metrics.csv')):
+        metrics_df = pd.read_csv(os.path.join(results_path, 'metrics.csv'))
+    else:
+        metrics_df = pd.DataFrame()
+    
     # Main loop through datasets
     for ds_name in tqdm.tqdm(args.dataset, desc = 'Dataset'):
 
@@ -76,6 +78,8 @@ if __name__ == "__main__":
             local_metrics_df.insert(0, 'dataset', ds_name)
             local_metrics_df.insert(1, 'model', model_name)
             metrics_df = pd.concat([metrics_df, local_metrics_df], axis = 0, ignore_index = True)
+            # Removing previous rows with the model, dataset combination to avoid duplicates
+            metrics_df = metrics_df.drop_duplicates(subset = ["model", "dataset"], keep = "last").reset_index(drop=True)
             metrics_df.to_csv(os.path.join(results_path, 'metrics.csv'), index = False)
             logger.debug(f"Metrics for model: {model_name} on dataset: {ds_name}: {metrics_dict}\n")
 
