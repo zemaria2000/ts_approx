@@ -135,10 +135,10 @@ def sobol_sampling(encoded_X: np.array,
     feature_bounds = np.quantile(minmax_X, [0.01, 0.99], axis = 0).T
 
     # Sobol sampling
-    sobol_samples = qmc.Sobol(d = minmax_X.shape[1], scramble = True, optimization = 'random-cd', rng = rng).random(n = n_samples)
+    sobol_samples = qmc.Sobol(d = minmax_X.shape[1], scramble = True, rng = rng).random(n = n_samples)
     sobol_samples = qmc.scale(sobol_samples, feature_bounds[:, 0], feature_bounds[:, 1] + 1e-8)
 
     # Re-scale the samples back to the original encoded space
-    sobol_samples = scaler.inverse_transform(sobol_samples)
+    encoded_sobol_samples = scaler.inverse_transform(sobol_samples)
 
-    return sobol_samples     # NOTE: in the encoded domain
+    return encoded_sobol_samples     # NOTE: in the encoded domain
