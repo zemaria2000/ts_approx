@@ -10,6 +10,7 @@ from sklearn.metrics import matthews_corrcoef as mcc
 from sklearn.metrics import accuracy_score
 import argparse
 import joblib
+from keras.models import load_model
 
 
 def parse_args() -> argparse.Namespace:
@@ -48,8 +49,10 @@ if __name__ == '__main__':
 
             # real and sobol test data
             _, _, _, _, testX, testY = load_processed_data(ds_name = ds_name.lower(), seed = args.seed, processed_data_path = configs.folders.data)
-            sobol_test_data = np.load(os.path.join(configs.folders.data, ds_name.lower(), f"seed_{args.seed}", 'sobol_dataset.npz'))
-            sobol_testX = sobol_test_data['synthX']
+            encoded_sobolX = np.load(os.path.join(configs.folders.data, ds_name.lower(), f"seed_{args.seed}", f'sobol_encoded_dataset.npy')) 
+            ae = load_model(os.path.join(configs.folders.models, ds_name.lower(), f"seed_{args.seed}", 'autoencoder.keras'))
+            decoder = ae.get_layer('decoder')
+            sobol_testX = decode_data(decoder, encoded_sobolX)
 
             # real and sobol predicted object
             real_decode_ts_preds = joblib.load(os.path.join(configs.folders.results, "decode_ts_predictions", ds_name.lower(), f"seed_{args.seed}", "real_info.joblib"))
