@@ -56,7 +56,7 @@ def main():
     ds_info['Selected'] = filters.astype(int)   
     
     # Storing info about the datasets to be used + their performance
-    ds_to_use = ds_info[filters]['Name'].tolist()
+    ds_to_use = ds_info[filters]['Name'].tolist() + ['SparkTests']
     ds_to_use_lower = [ds.lower() for ds in ds_to_use]
     ds_info.to_csv(os.path.join(results_path, 'dataset_selection_info.csv'), index = False)
     with open(os.path.join(configs.folders.data, 'final_datasets.yaml'), 'w') as f:
