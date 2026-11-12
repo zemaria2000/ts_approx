@@ -318,14 +318,14 @@ def batch_predict(model, X, batch_size: int = 5000):
     """
         Function to predict the labels of the data in batches to avoid memory issues
     """
-    y = np.empty((X.shape[0],), dtype=np.int64)
+    y = np.empty((X.shape[0],), dtype=np.int16)
     for start in tqdm.tqdm(range(0, X.shape[0], batch_size), desc = "Batch Predicting", unit = "batch"):
         end = min(start + batch_size, X.shape[0])
         y[start:end] = model.predict(X[start:end])
     return y
 
 
-def get_or_predict(model, model_name: str, X: np.ndarray, npz_path: str | Path, batch_size: int = 2000, dtype: np.dtype = np.int8, logger: logging.Logger | None = None) -> np.ndarray:
+def get_or_predict(model, model_name: str, X: np.ndarray, npz_path: str | Path, batch_size: int = 5000, dtype: np.dtype = np.int16, logger: logging.Logger | None = None) -> np.ndarray:
     """
     Retrieves predictions for `model_name` from a compressed .npz archive if available.
     Otherwise, computes predictions via `batch_predict`, adds/updates them in the .npz archive, and returns the predicted labels.
