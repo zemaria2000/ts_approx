@@ -18,7 +18,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("-s", "--seed", type=int, required=True, help = "Seed for reproducibility")
     parser.add_argument("-d", "--dataset", help = "Whether to use a specific dataset or all", required = True, type = str)
     parser.add_argument("-m", "--model", help = "Whether to use a specific model or all", required = True, type = str)
-    parser.add_argument("-r", "--representation", help = "Whether to use a specific representation or all", required = True, default = 'spline', type = str)
+    parser.add_argument("-r", "--representation", help = "Whether to use a specific representation or all", default = 'spline', type = str)
 
     return parser.parse_args()
 
@@ -40,20 +40,20 @@ if __name__ == '__main__':
     ################## LOAD ALL NECESSARY INFORMATION ################## 
     ####################################################################
 
+    # black-box + ae models
+    bb_model = joblib.load(os.path.join(configs.folders.models, target_ds.lower(), f"seed_{args.seed}", f"{target_model}.joblib"))
+    ae_model = load_model(os.path.join(configs.folders.models, target_ds.lower(), f"seed_{args.seed}", 'autoencoder.keras'))
+    decoder = ae_model.get_layer('decoder')
+
     # real data + sobol test set
     _, _, trainX, trainY, testX, testY = load_processed_data(ds_name = target_ds, seed = args.seed, processed_data_path = configs.folders.data)
-    sobol_data = np.load(os.path.join(configs.folders.data, target_ds.lower(), f"seed_{args.seed}", f'sobol_dataset.npz'))
-    sobolX = sobol_data['synthX']
-    sobol_encodedX = sobol_data['synth_encodedX']
+    sobol_encodedX = np.load(os.path.join(configs.folders.data, target_ds.lower(), f"seed_{args.seed}", f'sobol_encoded_dataset.npy'))
+    sobolX = decode_data(decoder, sobol_encodedX)
 
     # predictions, on real and sobol sets, for the decode approach
     real_decode_ts_preds = joblib.load(os.path.join(configs.folders.results, "decode_ts_predictions", target_ds.lower(), f"seed_{args.seed}", "real_info.joblib"))[target_model]
     sobol_decode_ts_preds = joblib.load(os.path.join(configs.folders.results, "decode_ts_predictions", target_ds.lower(), f"seed_{args.seed}", "sobol_info.joblib"))[target_model]
     ess_fit_preds = joblib.load(os.path.join(configs.folders.results, 'decode_ts_predictions', target_ds.lower(), f"seed_{args.seed}", f"ess_fit_info.joblib"))[target_model]
-
-    # black-box + ae models
-    bb_model = joblib.load(os.path.join(configs.folders.models, target_ds.lower(), f"seed_{args.seed}", f"{target_model}.joblib"))
-    ae_model = load_model(os.path.join(configs.folders.models, target_ds.lower(), f"seed_{args.seed}", 'autoencoder.keras'))
 
     # decode_ts explanation model
     decode_ts = joblib.load(os.path.join(configs.folders.models, target_ds.lower(), f"seed_{args.seed}", "decode_ts", f"decode_ts_model.joblib"))
@@ -124,7 +124,7 @@ if __name__ == '__main__':
                 except:
                     ax.plot(sample, color = plots.palettes.blue_palette[i%8], alpha = 0.5)
 
-            if args.represenatation is not None:
+            if args.representation is not None:
                 # Plot now the corresponding representation path
                 spline = plot_representations[label]
                 try:
@@ -143,4 +143,6 @@ if __name__ == '__main__':
                     ax.set_ylim([synth_min - 0.1*(synth_max - synth_min), synth_max + 0.1*(synth_max - synth_min)])
                     ax.set_ylabel('Value')
             fig.supxlabel('Time')
-        plt.tight_layout()         
+        plt.tight_layout()       
+
+    print('stop')  
