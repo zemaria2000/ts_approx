@@ -125,13 +125,13 @@ class DecodeTSOpt:
         encoded_data = np.load(os.path.join(self.configs.folders.data, self.ds_name.lower(), f"seed_{self.seed}", f'ess_opt_encoded_dataset.npy'))
         ae = load_model(os.path.join(self.configs.folders.models, self.ds_name.lower(), f"seed_{self.seed}", 'autoencoder.keras'))
         decoder = ae.get_layer('decoder')
-        synth_data = decode_data(decoder, encoded_data)
-        self.synthX = synth_data['synthX']
-        self.synth_encodedX = synth_data['synth_encodedX']
+        self.synthX = decode_data(decoder, encoded_data)
+        # self.synthX = synth_data['synthX']
+        self.synth_encodedX = encoded_data
         # Label the synthetic dataset with the black-box model
         self.synthY = batch_predict(model = self.bb_model, X = self.synthX, batch_size = 2000)
 
-        del ae, decoder, synth_data, encoded_data
+        del ae, decoder, encoded_data
 
 
     def _choose_stratified_split(self, X, y, max_samples = 5000):
