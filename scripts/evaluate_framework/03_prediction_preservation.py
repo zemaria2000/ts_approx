@@ -164,7 +164,7 @@ if __name__ == '__main__':
                     })
                     df = pd.concat([df, aux_df], axis = 0, ignore_index = True)
 
-                logger.debug(f"Finished processing representation {rep_type} for model {model_name} and dataset {ds_name}")
+                logger.debug(f"Finished processing representations for model {model_name} and dataset {ds_name}")
 
         logger.info(f"Finished processing dataset {ds_name} for seed {args.seed}\n")
 
