@@ -79,6 +79,25 @@ def _medoid_sample(X: np.ndarray, metric: str = 'manhattan', max_candidates: int
     medoid_idx = np.argmin(row_sums)
     return X[medoid_idx]
 
+
+def _mode_curve(data, n_bins = 'auto'):
+    """
+        Computes the mode of a set of samples by binning the data and finding the bin with the highest count. The mode is then approximated as the mean of the samples in that bin.
+    """
+
+    mode_values = np.empty(data.shape[1], dtype = np.float32)
+
+    for t, values in enumerate(data.T):
+        if values.min() == values.max():
+            mode_values[t] = values[0]
+            continue
+
+        counts, edges = np.histogram(values, bins = n_bins)
+        peak_bin = counts.argmax()
+        mode_values[t] = (edges[peak_bin] + edges[peak_bin + 1]) / 2
+
+    return mode_values    
+
 # def _medoid_sample(X: np.ndarray, metric: str = 'manhattan'):
 #     dists = pairwise_distances(X, metric = metric)
 #     medoid_idx = np.argmin(np.sum(dists, axis = 1))
@@ -176,6 +195,9 @@ if __name__ == '__main__':
                     logger.warning(f"Model {model_name} not found in the predictions for dataset {ds_name} and data type {data_type}. Skipping.")
                     continue
 
+                # Global representations for the entire model - median of the entire dataset for that model
+                global_median_rep_aux = np.median(data_info.data, axis = 0)
+
                 for group_combo, group_info in data_info.decode_ts_preds[model_name].items():
 
                     data_type_representations[model_name][group_combo] = Munch()
@@ -195,8 +217,16 @@ if __name__ == '__main__':
                     median_rep = np.full((num_original_groups, group_samples.shape[1]), np.nan)
                     medoid_rep = np.full((num_original_groups, group_samples.shape[1]), np.nan)
                     spline_rep = np.full((num_original_groups, group_samples.shape[1]), np.nan)
+                    mode_rep   = np.full((num_original_groups, group_samples.shape[1]), np.nan)
+                    per_class_median_rep = np.full((num_original_groups, group_samples.shape[1]), np.nan)
+                    global_median_rep = np.full((num_original_groups, group_samples.shape[1]), np.nan)
                     individual_group_counts[model_name][group_combo] = np.zeros(num_original_groups, dtype = int)
 
+                    # General representations per class label - median per class
+                    per_class_median_rep_aux = np.median(group_samples, axis = 0)
+                    # NOTE: for coding purposes, the global and class representations will be stored in the same structure as the individual group representations, but they will be the same for all groups (i.e. they are not specific to a group)
+
+                    # Representations per individual group label
                     for label in np.unique(group_labels):   
 
                         if default_params:
@@ -213,11 +243,15 @@ if __name__ == '__main__':
                         mean_rep[label, :] = np.mean(label_samples, axis = 0)
                         median_rep[label, :] = np.median(label_samples, axis = 0)
                         medoid_rep[label, :] = _medoid_sample(label_samples, metric = 'manhattan')
+                        mode_rep[label, :] = _mode_curve(label_samples)
                         # compute the spline representation for the group
                         spline = SplineSegment(original_data = label_samples)
                         spline.define_split_points(**lin_seg_params)
                         spline.create_splines(**spline_params)
                         spline_rep[label, :] = spline.predict()
+                        # Put also the other representations that are not specific to the group (i.e. the global median and the per-class median)
+                        per_class_median_rep[label, :] = per_class_median_rep_aux
+                        global_median_rep[label, :] = global_median_rep_aux
 
                     # Store all the different representations
                     data_type_representations[model_name][group_combo] = Munch(
@@ -225,7 +259,10 @@ if __name__ == '__main__':
                         mean = mean_rep,
                         median = median_rep,
                         medoid = medoid_rep,
-                        spline = spline_rep
+                        spline = spline_rep,
+                        mode = mode_rep,
+                        per_class_median = per_class_median_rep,
+                        global_median = global_median_rep
                     )
 
             # Store the representations for the specific data type
