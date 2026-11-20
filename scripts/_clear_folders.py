@@ -12,7 +12,7 @@ def clear_folders(folders, apply = False):
     for folder in folders:
 
         # skipping some protected folders
-        if folder in ['datasets', 'scripts', 'notebooks', 'src']:
+        if folder in ['datasets', 'scripts', 'notebooks', 'experiments', 'src']:
             print(f"Skipped protected folder: {folder}")
             continue
 
