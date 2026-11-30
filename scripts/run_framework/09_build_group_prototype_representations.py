@@ -150,6 +150,9 @@ if __name__ == '__main__':
         sobol_decode_ts_preds = joblib.load(os.path.join(configs.folders.results, "decode_ts_predictions",ds_name.lower(), f"seed_{args.seed}", "sobol_info.joblib"))
         ess_decode_ts_preds = joblib.load(os.path.join(configs.folders.results, "decode_ts_predictions",ds_name.lower(), f"seed_{args.seed}", "ess_fit_info.joblib"))  # NOTE: just to retrieve the number of groups and the group labels for the fitting process, and given that the test sets may not have those
 
+        # load the explanation model
+        decode_ts_model = joblib.load(os.path.join(configs.folders.models, ds_name.lower(), f"seed_{args.seed}", "decode_ts", "decode_ts_model.joblib"))
+
         data_to_be_processed = Munch(
             real = Munch(
                 data = real_testX,
@@ -211,7 +214,7 @@ if __name__ == '__main__':
 
                     # initialise the representations with nans, so that when I do the future analyses, I know that columns with zeros are the ones where no specific group representation was built!!
                     # retrieve, first, the number of original groups in the fit data
-                    num_original_groups = len(np.unique(ess_decode_ts_preds[model_name][group_combo]['group_labels']))
+                    num_original_groups = len(np.unique(decode_ts_model[model_name][group_combo]['final_group_idxs']))
                     random_rep = np.full((num_original_groups, group_samples.shape[1]), np.nan)
                     mean_rep   = np.full((num_original_groups, group_samples.shape[1]), np.nan)
                     median_rep = np.full((num_original_groups, group_samples.shape[1]), np.nan)
@@ -229,10 +232,17 @@ if __name__ == '__main__':
                     # Representations per individual group label
                     for label in np.unique(group_labels):   
 
-                        if default_params:
-                            lin_seg_params, spline_params = spline_hyperparams.lin_seg_params, spline_hyperparams.spline_params
+                        if (
+                            default_params
+                            or model_name not in spline_hyperparams
+                            or group_combo not in spline_hyperparams[model_name]
+                            or label not in spline_hyperparams[model_name][group_combo]
+                        ):
+                            lin_seg_params = configs.spline_configs.lin_seg_configs
+                            spline_params = configs.spline_configs.spline_configs
                         else:
-                            lin_seg_params, spline_params = spline_hyperparams[model_name][group_combo][label]['hyperparams'].lin_seg_params, spline_hyperparams[model_name][group_combo][label]['hyperparams'].spline_params
+                            hp = spline_hyperparams[model_name][group_combo][label]['hyperparams']
+                            lin_seg_params, spline_params = hp.lin_seg_params, hp.spline_params
                         
                         # extract the samples only belonging to the specific label
                         label_samples = group_samples[group_labels == label]
@@ -245,10 +255,34 @@ if __name__ == '__main__':
                         medoid_rep[label, :] = _medoid_sample(label_samples, metric = 'manhattan')
                         mode_rep[label, :] = _mode_curve(label_samples)
                         # compute the spline representation for the group
-                        spline = SplineSegment(original_data = label_samples)
-                        spline.define_split_points(**lin_seg_params)
-                        spline.create_splines(**spline_params)
-                        spline_rep[label, :] = spline.predict()
+                        try:
+                            spline = SplineSegment(original_data = label_samples)
+                            spline.define_split_points(**lin_seg_params)
+                            spline.create_splines(**spline_params)
+                            spline_rep[label, :] = spline.predict()
+                        except ValueError as e:
+                            logger.warning(
+                                f"Spline root split failed for dataset={ds_name}, data_type={data_type}, "
+                                f"model={model_name}, group_combo={group_combo}, label={label} "
+                                f"(n_samples={label_samples.shape[0]}): {e}. Retrying with min_diff=0.0."
+                            )
+                            try:
+                                fallback_lin_seg_params = {**lin_seg_params, "min_diff": 0.0}
+                                spline = SplineSegment(original_data = label_samples)
+                                spline.define_split_points(**fallback_lin_seg_params)
+                                spline.create_splines(**spline_params)
+                                spline_rep[label, :] = spline.predict()
+                            except Exception as fallback_e:
+                                logger.error(
+                                    f"Spline fallback also failed for dataset={ds_name}, data_type={data_type}, "
+                                    f"model={model_name}, group_combo={group_combo}, label={label}: {fallback_e}. "
+                                    f"Leaving spline representation as NaN."
+                                )
+                        # # compute the spline representation for the group
+                        # spline = SplineSegment(original_data = label_samples)
+                        # spline.define_split_points(**lin_seg_params)
+                        # spline.create_splines(**spline_params)
+                        # spline_rep[label, :] = spline.predict()
                         # Put also the other representations that are not specific to the group (i.e. the global median and the per-class median)
                         per_class_median_rep[label, :] = per_class_median_rep_aux
                         global_median_rep[label, :] = global_median_rep_aux
