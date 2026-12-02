@@ -161,7 +161,7 @@ if __name__ == '__main__':
                     group_idxs = np.array(prediction_object[model_name][group_combo]['sample_idxs'])
                     other_class_idxs = np.setdiff1d(np.arange(len(data)), group_idxs)
                     group_data = data[group_idxs]
-                    other_class_data = data[~other_class_idxs]
+                    other_class_data = data[other_class_idxs]
                     group_labels = np.array(prediction_object[model_name][group_combo]['group_labels'])
                     group_representations = representations[model_name][group_combo]
                     group_sample_count = group_counts[model_name][group_combo]
