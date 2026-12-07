@@ -100,23 +100,33 @@ def spline_metrics(spline, vals):
             'min_smape': np.nan
         }
 
+    diff = vals_data - spline_data
+    abs_diff = np.abs(diff)
+    sq_diff = diff * diff
+    denom = np.maximum(np.abs(vals_data) + np.abs(spline_data), 1e-8)
+    smape_vals = (2.0 * abs_diff) / denom * 100.0
+
+    per_sample_mae = np.mean(abs_diff, axis=1)
+    per_sample_mse = np.mean(sq_diff, axis=1)
+    per_sample_smape = np.mean(smape_vals, axis=1)
+
     # Average metrics values
-    avg_mae = mae(vals_data, spline_data)
-    avg_mse = mse(vals_data, spline_data)
-    avg_rmse = rmse(vals_data, spline_data)
-    avg_smape = smape(vals_data, spline_data)
+    avg_mae = np.mean(per_sample_mae)
+    avg_mse = np.mean(per_sample_mse)
+    avg_rmse = np.sqrt(avg_mse)
+    avg_smape = np.mean(per_sample_smape)
 
     # Max metrics values
-    max_mae = np.max(mae(vals_data, spline_data, per_sample = True))
-    max_mse = np.max(mse(vals_data, spline_data, per_sample = True))
-    max_rmse = np.max(rmse(vals_data, spline_data, per_sample = True))
-    max_smape = np.max(smape(vals_data, spline_data, per_sample = True))
+    max_mae = np.max(per_sample_mae)
+    max_mse = np.max(per_sample_mse)
+    max_rmse = np.sqrt(max_mse)
+    max_smape = np.max(per_sample_smape)
 
     # Min metrics values
-    min_mae = np.min(mae(vals_data, spline_data, per_sample = True))
-    min_mse = np.min(mse(vals_data, spline_data, per_sample = True))
-    min_rmse = np.min(rmse(vals_data, spline_data, per_sample = True))
-    min_smape = np.min(smape(vals_data, spline_data, per_sample = True))
+    min_mae = np.min(per_sample_mae)
+    min_mse = np.min(per_sample_mse)
+    min_rmse = np.sqrt(min_mse)
+    min_smape = np.min(per_sample_smape)
 
     return {
         'mae': avg_mae,
