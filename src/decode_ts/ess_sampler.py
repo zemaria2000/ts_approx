@@ -108,7 +108,7 @@ def ess_sampling(encoded_X: np.ndarray,
              epochs = ess_kwargs.get('epochs', 1024),
              batch_size = ess_kwargs.get('batch_size', None),
              init_pool = ess_kwargs.get('init_pool', 1),
-             tol = ess_kwargs.get('tol', 1e-2),
+            #  tol = ess_kwargs.get('tol', 1e-2),
              init_sampler = sampler,
              index = index,
              seed = seed
