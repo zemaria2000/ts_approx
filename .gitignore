@@ -219,6 +219,7 @@ __marimo__/
 # Some folders
 figures/**
 !figures/.gitkeep
+!figures/2d_test/**
 models/**
 !models/.gitkeep
 others/**
@@ -226,10 +227,18 @@ others/**
 processed_data/**
 !processed_data/.gitkeep
 !processed_data/datasets_to_use.yaml
-results/**
+results/prototype_representations/**
+results/post_processing/spark_tests/**
 !results/.gitkeep
 optimisations/**
 !optimisations/.gitkeep
 data/**
 !data/.gitkeep
 !data/final_datasets.yaml
+old_scripts/*
+run_small_tests.sh
+datasets/*
+!datasets/.gitkeep
+notebooks/
+experiments/*
+paper/* 

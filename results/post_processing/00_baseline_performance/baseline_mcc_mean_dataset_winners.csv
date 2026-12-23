@@ -1,0 +1,47 @@
+dataset,best_score,winning_models,n_winners
+arrowhead,0.9307670677371768,MiniROCKET,1
+bme,1.0,MiniROCKET,1
+cbf,1.0,"MiniROCKET, STSF",2
+chinatown,0.9618183134686812,STSF,1
+chlorineconcentration,0.9969329515474809,MiniROCKET,1
+diatomsizereduction,1.0,"MiniROCKET, STSF",2
+distalphalanxoutlineagegroup,0.6572452076544849,GaussianNB,1
+distalphalanxoutlinecorrect,0.6648216752533265,MiniROCKET,1
+dodgerloopgame,0.879379768705826,STSF,1
+dodgerloopweekend,0.9728624393120182,SVM,1
+ecg200,0.8897827409043391,MiniROCKET,1
+ecg5000,0.9181775320768144,MiniROCKET,1
+ecgfivedays,1.0,"MiniROCKET, SVM",2
+facefour,1.0,MiniROCKET,1
+forda,0.8935944899314308,MiniROCKET,1
+fordb,0.8486614933787455,MiniROCKET,1
+freezerregulartrain,1.0,MiniROCKET,1
+freezersmalltrain,0.9986135140258215,MiniROCKET,1
+gunpoint,0.9804758924845368,MiniROCKET,1
+gunpointagespan,1.0,MiniROCKET,1
+gunpointmaleversusfemale,1.0,MiniROCKET,1
+gunpointoldversusyoung,0.9956333950254134,MiniROCKET,1
+ham,0.7396083649822861,MiniROCKET,1
+italypowerdemand,0.9368440795670672,MiniROCKET,1
+meat,1.0,"MiniROCKET, STSF, SVM",3
+middlephalanxoutlineagegroup,0.6596962209458062,SVM,1
+middlephalanxoutlinecorrect,0.6793099474278051,MiniROCKET,1
+motestrain,0.9731933068613524,MiniROCKET,1
+phalangesoutlinescorrect,0.69789275432174,MiniROCKET,1
+powercons,0.9507814516902008,MiniROCKET,1
+proximalphalanxoutlineagegroup,0.7823844460466924,LogReg,1
+proximalphalanxoutlinecorrect,0.759549890689516,MiniROCKET,1
+shapeletsim,1.0,MiniROCKET,1
+smoothsubspace,0.9901626016330808,GaussianNB,1
+sonyaiborobotsurface1,0.9935707803987404,MiniROCKET,1
+sonyaiborobotsurface2,0.9978571591209124,MiniROCKET,1
+strawberry,0.96084601315701,MiniROCKET,1
+toesegmentation1,0.9927248223318864,MiniROCKET,1
+toesegmentation2,0.9405282917654708,MiniROCKET,1
+trace,1.0,"MiniROCKET, STSF",2
+twoleadecg,1.0,MiniROCKET,1
+twopatterns,0.998934890445556,MiniROCKET,1
+umd,1.0,"MiniROCKET, LogReg, SVM",3
+wafer,0.9992675100848823,"MiniROCKET, STSF",2
+wine,0.9679438245519264,MiniROCKET,1
+yoga,0.964692965497399,MiniROCKET,1

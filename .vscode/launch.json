@@ -13,6 +13,48 @@
             "console": "integratedTerminal",
             "cwd": "${workspaceFolder}",
             "justMyCode": false
-        }
+        },
+        {
+            "name": "Dataset debugger",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${file}",
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}",
+            "justMyCode": false,
+            "args": ["-d", "italypowerdemand"]
+        },
+        {
+            "name": "Dataset + model debugger",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${file}",
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}",
+            "justMyCode": false,
+            "args": ["-d", "italypowerdemand", "-m", "stsf"]
+        },
+        {
+            "name": "Seed debugger",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${file}",
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}",
+            "justMyCode": false,
+            "args": ["-s", "42"]
+        },
+        {
+            "name": "Full debugger",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${file}",
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}",
+            "justMyCode": false,
+            // "args": ["-s", "42", "-d", "italypowerdemand", "arrowhead", "-m", "stsf", "svm"]
+            "args": ["-s", "29", "-d", "sparktests", "-m", "logreg"]
+        },                   
+
     ]
 }

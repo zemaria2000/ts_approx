@@ -2,7 +2,7 @@ folders:
   figures: 'figures'
   results: 'results'
   # data: "/c/users/testuser/Desktop/UCRArchive_2018"
-  datasets: "D:/Datasets/TSC/UCRArchive_2018"
+  datasets: "datasets"
   data: 'data'
   models: 'models'
   notebooks: 'notebooks'
@@ -11,15 +11,8 @@ folders:
   optimisations: 'optimisations'
   experiments: 'experiments'
 
-## GENERAL CONFIGS
-# General configs for the project, used throghout the different modules
 general_configs:
-  seed: 17
   eps: 1e-6
-
-## BLACK-BOX MODEL CONFIGS
-# If we want to add any blabk-box model hyperparameters, for instance
-
 
 ## ENCODING-DECODING MODEL CONFIGS
 # Default configs for the encoding-decoding model, which can be overriden by the user when calling the specific functions
@@ -27,7 +20,7 @@ encode_configs:
   dr_model: 'sparse_ae'   # options: ['ae', 'sparse_ae', 'gru_ae', 'vae']
   dr_hyperparams: 
     hidden_layers: [128, 64, 8]
-    latent_dim: 2
+    latent_dim: 5
     activation: 'leaky_relu'
     dropout_rate: 0.0
     lr: 0.001
@@ -58,7 +51,7 @@ grouping_configs:
     n_neighbors: 11
     metric: 'euclidean'
     weights: 'uniform'
-  min_proportion: 0.20          # Minimum proportion of neighbours per class so that a particular sample is considered to be a boundary sample 
+  min_proportion: 0.25          # Minimum proportion of neighbours per class so that a particular sample is considered to be a boundary sample 
 
 
 ## PROTOTYPE-GENERATION MODULE CONFIGS
@@ -102,23 +95,23 @@ spline_configs:
 
 # Optimisation configs
 baseline_opt_configs:
-  n_trials: 200
+  n_trials: 200   
   patience: 20
 ae_opt_configs:
-  n_trials: 10  # 1000
+  n_trials: 10    # 500
   epochs: 10      # 50
-  patience: 5     # 5
+  patience: 5     # 25
   validation_split: 0.2
 spline_opt_configs:
-  n_trials: 5
-  patience: 20
+  n_trials: 5     # 200
+  patience: 20    # 25
 explainability_opt_configs:
-  n_trials: 10  # 1000
-  patience: 25
+  n_trials: 10    # 500
+  patience: 25    # 25
 
 
 # Latent-space synthetic dataset sizes - defined after the analysis of the parameteric tests!!!
 synth_ds_sizes:
-  ess_opt: 1000
-  ess_fit: 5000
-  sobol_test: 1000
+  ess_opt: 2000       # 25000  (to keep the optimisation time reasonable)
+  ess_fit: 10000      # 250000 (to acheive a full coverage on grid 10 and dimension 5)
+  sobol_test: 2000    # 25000  (allows to achieve a good latent space coverage, while keeping processing times relatively reasonable)

@@ -39,7 +39,7 @@ def plot_baseline_boxplots(df, metric="mcc", model_names=None,
                            model_order=None, box_colors=None,
                            scatter_colors=None, figsize=(9, 5),
                            fontsize=12, jitter=0.12, point_size=24,
-                           point_alpha=0.65, seed=42):
+                           point_alpha=0.65, seed=42, ax=None):
     metric_labels = {
         "mcc": "MCC",
         "f1": "F1-score",
@@ -67,7 +67,10 @@ def plot_baseline_boxplots(df, metric="mcc", model_names=None,
     rng = np.random.default_rng(seed)
 
     with plt.rc_context({"font.size": fontsize}):
-        fig, ax = plt.subplots(figsize=figsize, layout="constrained")
+        if ax is None:
+            fig, ax = plt.subplots(figsize=figsize, layout="constrained")
+        else:
+            fig = ax.get_figure()
 
         boxes = ax.boxplot(
             values, positions=positions, widths=0.35,
@@ -103,24 +106,72 @@ def plot_baseline_boxplots(df, metric="mcc", model_names=None,
 if __name__ == '__main__':
 
     # 1. Loading the results for all seeds + concatenating them
+    # (fall back to pre-aggregated CSVs if raw per-seed directories are absent)
 
-    overall_df = pd.DataFrame()
     base_results_path = os.path.join(configs.folders.results, 'baseline_metrics')
+    per_seed_csv = os.path.join(target_results_path, 'per_seed_metrics.csv')
+    avg_csv = os.path.join(target_results_path, 'averaged_mcc_across_seeds.csv')
 
-    for seed in SEEDS:
-        results_path = os.path.join(base_results_path, f'seed_{seed}')
-        df = pd.read_csv(os.path.join(results_path, 'metrics.csv'))
-        df['seed'] = seed
-        df = df[df['dataset'] != 'sparktests']
-        overall_df = pd.concat([overall_df, df], axis=0, ignore_index=True)
-    overall_df.to_csv(os.path.join(target_results_path, 'per_seed_metrics.csv'), index = False)
+    if os.path.exists(os.path.join(base_results_path, f'seed_{SEEDS[0]}', 'metrics.csv')):
+        overall_df = pd.DataFrame()
+        for seed in SEEDS:
+            results_path = os.path.join(base_results_path, f'seed_{seed}')
+            df = pd.read_csv(os.path.join(results_path, 'metrics.csv'))
+            df['seed'] = seed
+            df = df[df['dataset'] != 'sparktests']
+            overall_df = pd.concat([overall_df, df], axis=0, ignore_index=True)
+        overall_df.to_csv(per_seed_csv, index=False)
 
-    # 2. Mean + Std per dataset-model combination
-    """focusing on the MCC metric, I will compute the mean and standard deviation for each dataset-baseline combination across the tested seeds"""
+        # 2. Mean + Std per dataset-model combination
+        new_df = overall_df[['dataset', 'model', 'mcc', 'seed']].groupby(['dataset', 'model']).agg({'mcc': ['mean', 'std']}).reset_index()
+        new_df.columns = ['dataset', 'model', 'mcc_mean', 'mcc_std']
+        new_df.to_csv(avg_csv, index=False)
+    elif os.path.exists(avg_csv):
+        new_df = pd.read_csv(avg_csv)
+    else:
+        overall_df = pd.read_csv(per_seed_csv)
+        new_df = overall_df[['dataset', 'model', 'mcc', 'seed']].groupby(['dataset', 'model']).agg({'mcc': ['mean', 'std']}).reset_index()
+        new_df.columns = ['dataset', 'model', 'mcc_mean', 'mcc_std']
+        new_df.to_csv(avg_csv, index=False)
 
-    new_df = overall_df[['dataset', 'model', 'mcc', 'seed']].groupby(['dataset', 'model']).agg({'mcc': ['mean', 'std']}).reset_index()
-    new_df.columns = ['dataset', 'model', 'mcc_mean', 'mcc_std']
-    new_df.to_csv(os.path.join(target_results_path, 'averaged_mcc_across_seeds.csv'), index = False)
+    # combined 2-panel boxplot (mean + std across datasets) with top panel titles
+    with plt.rc_context({
+        "font.size": 12,
+        "axes.titlesize": 13,
+        "axes.labelsize": 12,
+        "xtick.labelsize": 11,
+        "ytick.labelsize": 11,
+    }):
+        fig, axes = plt.subplots(1, 2, figsize=(14.5, 4.5), layout="constrained")
+        panel_specs = [
+            ("mcc_mean", "MCC Mean (across seeds)", r"\textbf{(a)} Mean MCC across seeds"),
+            ("mcc_std", "MCC Std (across seeds)", r"\textbf{(b)} MCC standard deviation across seeds"),
+        ]
+        for ax, (metric, ylabel, title) in zip(axes, panel_specs):
+            plot_baseline_boxplots(
+                new_df,
+                metric=metric,
+                model_names=model_names,
+                model_order=model_order,
+                scatter_colors=plots.palettes.custom_palette,
+                point_alpha=0.45,
+                fontsize=12,
+                ax=ax,
+            )
+            ax.set_ylabel(ylabel)
+            ax.set_title(title, pad=9)
+            ax.set_ylim(-0.22, 1.06)
+            ax.set_yticks([-0.2, 0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
+
+        fig.savefig(
+            os.path.join(target_fig_path, "baseline_mcc_mean_and_std_boxplot.pdf"),
+            dpi=300, bbox_inches="tight",
+        )
+        fig.savefig(
+            os.path.join(target_fig_path, "baseline_mcc_mean_and_std_boxplot.png"),
+            dpi=300, bbox_inches="tight",
+        )
+        plt.close(fig)
 
     # boxplot for the mean and std across datasets
     for metric in ['mcc_mean', 'mcc_std']:
